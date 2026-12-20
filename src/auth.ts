@@ -42,7 +42,7 @@ export function passwordProblem(password: string): string {
   return "";
 }
 
-const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
+const API = (import.meta.env.VITE_BACKEND_URL as string | undefined)?.replace(/\/$/, "");
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -74,51 +74,7 @@ const httpAuth: AuthService = {
 };
 
 // ---------- Démo locale (non sécurisée, jamais administrateur) ----------
-const ACCOUNTS_KEY = "student-world-ai.demo-accounts.v1";
-const SESSION_KEY = "student-world-ai.demo-session.v1";
-type DemoAccount = { userId: string; email: string; name: string; role: SignupRole; salt: string; hash: string };
+// Les constantes de démo sont désormais inutilisées car le backend est activé.
+// Force l'utilisation du backend de production
+export const authService: AuthService = httpAuth;
 
-const toHex = (buffer: ArrayBuffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
-async function digest(password: string, salt: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  return toHex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 150_000 }, key, 256));
-}
-function readAccounts(): DemoAccount[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? "[]");
-    return Array.isArray(parsed) ? (parsed as DemoAccount[]).filter((a) => a.role === "student" || a.role === "organization") : [];
-  } catch { return []; }
-}
-const toSession = (a: DemoAccount): Session => ({ userId: a.userId, email: a.email, name: a.name, role: a.role, emailVerified: false, mode: "local-demo" });
-
-const localDemoAuth: AuthService = {
-  mode: "local-demo",
-  async current() {
-    const id = localStorage.getItem(SESSION_KEY);
-    const account = readAccounts().find((a) => a.userId === id);
-    return account ? toSession(account) : null;
-  },
-  async login(email, password) {
-    const account = readAccounts().find((a) => a.email === email.trim().toLowerCase());
-    if (!account || (await digest(password, account.salt)) !== account.hash) throw new AuthError("Adresse e-mail ou mot de passe incorrect.");
-    localStorage.setItem(SESSION_KEY, account.userId);
-    return toSession(account);
-  },
-  async signup(input) {
-    const email = input.email.trim().toLowerCase();
-    const accounts = readAccounts();
-    if (accounts.some((a) => a.email === email)) throw new AuthError("Un compte existe déjà avec cette adresse e-mail.");
-    const salt = crypto.randomUUID();
-    const role: SignupRole = input.role === "organization" ? "organization" : "student";
-    const account: DemoAccount = { userId: crypto.randomUUID(), email, name: input.name.trim(), role, salt, hash: await digest(input.password, salt) };
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts, account]));
-    localStorage.setItem(SESSION_KEY, account.userId);
-    return toSession(account);
-  },
-  async logout() { localStorage.removeItem(SESSION_KEY); },
-  async requestPasswordReset() { return { delivered: false }; },
-  async resetPassword() { throw new AuthError("La réinitialisation nécessite le service de comptes en ligne."); },
-  async verifyEmail() { throw new AuthError("La vérification nécessite le service de comptes en ligne."); },
-};
-
-export const authService: AuthService = API ? httpAuth : localDemoAuth;

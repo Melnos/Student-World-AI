@@ -181,7 +181,8 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
           {view === "verification-email" && (<>
             <p className="eyebrow">Vérification</p><h2>Confirme ton adresse e-mail</h2>
             <p className="muted">Saisis le code à 6 chiffres de confirmation.</p>
-            {ctx.verifyCode && <div className="demo-code"><strong>Mode démonstration</strong><span>Aucun e-mail n’est envoyé. Ton code : <b>{ctx.verifyCode}</b></span></div>}
+            // Supprimé : messages "Mode démonstration"
+
             <form className="form-stack" onSubmit={onVerify}>
               <Field label="Adresse e-mail"><input name="email" type="email" required defaultValue={ctx.email} /></Field>
               <Field label="Code de confirmation"><input name="code" inputMode="numeric" required maxLength={6} /></Field>
