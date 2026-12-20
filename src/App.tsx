@@ -1,0 +1,1081 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import type {
+  AppData,
+  Application,
+  CalendarEntry,
+  Contest,
+  LegacyPageId,
+  OpportunityProposal,
+  PageId,
+  StudentProfile,
+  VerifiedOpportunity,
+} from "./types";
+import { emptyAppData, loadAppData, saveAppData } from "./storage";
+import { FAMILIES as fields } from "./families";
+import { PUBLIC_PAGES, SHARED_KEY, addLog, canAccess, homePage, loadShared, logout as logoutAccount, prefsOf, saveShared, unreadCount } from "./accounts";
+import type { ReceivedApplication, Report, Shared } from "./accounts";
+import AuthScreen from "./AuthScreens";
+import type { AuthCtx, AuthView } from "./AuthScreens";
+import RoleShell from "./RoleShell";
+import { OrgApplications, OrgDashboard, OrgNotifications, OrgOffers, OrgProfile, OrgPublish, OrgStats } from "./OrgSpace";
+import type { SpaceProps } from "./OrgSpace";
+import { AdminDashboard, AdminLog, AdminOrgs, AdminReports, AdminStats, AdminUsers, AdminValidation, SuperAdmins, SuperTools } from "./AdminSpace";
+import ScrollLanding from "./Landing";
+import { OpportunityDetailPage } from "./pages/SecondaryPages";
+import ApplicationsBoard from "./Applications";
+import ChatPage from "./Chat";
+import HelpHub from "./Entraide";
+import LibraryHub from "./Library";
+import StudentNotifications from "./Notifications";
+import PeopleSearch from "./People";
+import LangueHub from "./LangueHub";
+import { AdvancementToasts, ProgressionPage } from "./Progress";
+import SettingsHub from "./SettingsHub";
+import WorkspaceHub from "./WorkspaceHub";
+import { Avatar, CountUp } from "./ui";
+import { ThemeProvider } from "./ThemeContext";
+import { LanguageProvider } from "./LanguageContext";
+
+type UpdateData = (update: (current: AppData) => AppData) => void;
+
+const navigation: { title: string; items: { id: PageId; label: string; icon: string }[] }[] = [
+  {
+    title: "Étudier",
+    items: [
+      { id: "tableau-de-bord", label: "Tableau de bord", icon: "dashboard" },
+      { id: "opportunites", label: "Opportunités", icon: "work_outline" },
+      { id: "suivi-candidatures", label: "Suivi des candidatures", icon: "assignment" },
+      { id: "calendrier", label: "Calendrier", icon: "calendar_month" },
+      { id: "bibliotheque", label: "Bibliothèque", icon: "auto_stories" },
+      { id: "espace-travail", label: "Espace de travail", icon: "edit_note" },
+      { id: "assistant-ia", label: "Assistant IA", icon: "smart_toy" },
+      { id: "apprentissage-langues", label: "Langues", icon: "translate" },
+    ],
+  },
+  {
+    title: "Communauté",
+    items: [
+      { id: "communaute", label: "Entraide", icon: "volunteer_activism" },
+      { id: "messages", label: "Messages", icon: "chat" },
+      { id: "progression", label: "Progression", icon: "military_tech" },
+      { id: "notifications", label: "Notifications", icon: "notifications" },
+    ],
+  },
+  {
+    title: "Mon compte",
+    items: [{ id: "parametres", label: "Paramètres", icon: "settings" }],
+  },
+];
+
+const pageCopy: Record<LegacyPageId, { title: string; description: string }> = {
+  accueil: {
+    title: "Accueil",
+    description: "Le campus numérique pour apprendre, entreprendre et s’entraider.",
+  },
+  connexion: {
+    title: "Connexion et inscription",
+    description: "Rejoins ton espace étudiant Student World AI.",
+  },
+  "tableau-de-bord": {
+    title: "Tableau de bord",
+    description: "Retrouve tes démarches et les prochaines étapes de ton parcours.",
+  },
+  opportunites: {
+    title: "Opportunités",
+    description: "Des offres sourcées avec leurs conditions et leurs liens officiels.",
+  },
+  "detail-offre": {
+    title: "Détail d’une offre",
+    description: "Toutes les informations utiles avant de préparer ta candidature.",
+  },
+  "suivi-candidatures": {
+    title: "Mes candidatures",
+    description: "Garde le fil de tes dossiers et de leurs dates limites.",
+  },
+  concours: {
+    title: "Concours & compétitions",
+    description: "Repère les rendez-vous qui correspondent à tes ambitions.",
+  },
+  calendrier: {
+    title: "Mon calendrier",
+    description: "Les échéances de tes candidatures et tes dates importantes.",
+  },
+  bibliotheque: {
+    title: "Bibliothèque",
+    description: "Retrouve tes supports de cours et classe tes documents.",
+  },
+  "espace-travail": {
+    title: "Espace de travail",
+    description: "Prépare tes notes et organise tes prochaines tâches.",
+  },
+  "assistant-ia": {
+    title: "Assistant IA",
+    description: "Pose tes questions et prépare tes candidatures.",
+  },
+  "simulateur-entretien": {
+    title: "Simulateur d’entretien IA",
+    description: "Entraîne-toi à présenter ton parcours et tes motivations.",
+  },
+  communaute: {
+    title: "Entraide étudiante",
+    description: "Pose une question, partage une piste et progresse ensemble.",
+  },
+  "groupes-etude": {
+    title: "Groupes d’étude",
+    description: "Retrouve des étudiants qui révisent les mêmes matières.",
+  },
+  progression: {
+    title: "Ma progression",
+    description: "Visualise les étapes que tu as déjà franchies.",
+  },
+  notifications: {
+    title: "Notifications",
+    description: "Tes rappels et les nouveautés de ton espace étudiant.",
+  },
+  profil: {
+    title: "Mon profil",
+    description: "Tes informations et tes préférences de présence.",
+  },
+  parametres: {
+    title: "Paramètres",
+    description: "Personnalise ton expérience et tes préférences.",
+  },
+  "espace-organisation": {
+    title: "Espace organisation",
+    description: "Présente ton organisation et prépare tes offres.",
+  },
+  "candidatures-recues": {
+    title: "Candidatures reçues",
+    description: "Consulte les dossiers transmis à ton organisation.",
+  },
+  administration: {
+    title: "Administration",
+    description: "Contrôle les propositions avant leur publication.",
+  },
+};
+
+function makeId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function localDate(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDate(value: string): string {
+  if (!value) return "Date à préciser";
+  const date = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "Date invalide";
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
+
+function Icon({ children }: { children: string }) {
+  const symbols: Record<string, string> = {
+    "⌂": "home",
+    "◎": "work_outline",
+    "▤": "article",
+    "◇": "emoji_events",
+    "▦": "calendar_month",
+    "♡": "volunteer_activism",
+    "✳": "auto_awesome",
+    "●": "account_circle",
+    "ⓘ": "info",
+    "＋": "add",
+    "◉": "visibility",
+  };
+  return (
+    <span className="glyph material-symbols-outlined" aria-hidden="true">
+      {symbols[children] ?? children}
+    </span>
+  );
+}
+
+function ActionButton({
+  children,
+  onClick,
+  kind = "primary",
+  type = "button",
+  disabled = false,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  kind?: "primary" | "secondary" | "quiet" | "danger";
+  type?: "button" | "submit";
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      className={`button button-${kind}`}
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <div className="modal-heading">
+          <h2>{title}</h2>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Fermer"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function PageHeading({
+  title,
+  description,
+  action,
+}: {
+  title: ReactNode;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="page-heading">
+      <div>
+        <p className="eyebrow">Student World AI · Espace étudiant</p>
+        <h1>{title}</h1>
+        <p className="page-description">{description}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon: string;
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="empty-state">
+      <span className="empty-icon">
+        <Icon>{icon}</Icon>
+      </span>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+
+function ModalForm({
+  title,
+  onClose,
+  onSubmit,
+  children,
+  submitLabel,
+}: {
+  title: string;
+  onClose: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  children: ReactNode;
+  submitLabel: string;
+}) {
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form className="form-stack" onSubmit={onSubmit}>
+        {children}
+        <div className="form-actions">
+          <ActionButton kind="secondary" onClick={onClose}>
+            Annuler
+          </ActionButton>
+          <ActionButton type="submit">{submitLabel}</ActionButton>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+function LandingPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
+  return <ScrollLanding onNavigate={onNavigate} />;
+}
+
+function Sidebar({
+  page,
+  profile,
+  photo,
+  badges,
+  onNavigate,
+  onLeave,
+}: {
+  page: PageId;
+  profile: { name: string; field: string };
+  photo: string | undefined;
+  badges: Partial<Record<PageId, number>>;
+  onNavigate: (page: PageId) => void;
+  onLeave: () => void;
+}) {
+  return (
+    <aside className="sidebar">
+      <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
+        <span className="brand-mark"><Icon>✳</Icon></span>
+        <span>Student World AI</span>
+      </a>
+      <div className="sidebar-caption">Espace étudiant</div>
+      <nav className="main-nav" aria-label="Navigation principale">
+        {navigation.map((group) => (
+          <div className="nav-group" key={group.title}>
+            <p className="nav-group-title">{group.title}</p>
+            <div className="nav-group-list">
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  className={`nav-link ${page === item.id ? "is-active" : ""}`}
+                  type="button"
+                  aria-current={page === item.id ? "page" : undefined}
+                  onClick={() => onNavigate(item.id)}
+                >
+                  <Icon>{item.icon}</Icon>
+                  <span>{item.label}</span>
+                  {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </nav>
+      <div className="sidebar-spacer" />
+      <div className="sidebar-profile">
+        <Avatar name={profile.name} photo={photo} />
+        <span className="sidebar-profile-text">
+          <strong>{profile.name}</strong>
+          <small>{profile.field}</small>
+        </span>
+        <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLeave}>↪</button>
+      </div>
+    </aside>
+  );
+}
+
+function Dashboard({
+  data,
+  profile,
+  onNavigate,
+}: {
+  data: AppData;
+  profile: StudentProfile;
+  onNavigate: (page: PageId) => void;
+}) {
+  const deadlines = data.applications
+    .filter((application) => application.deadline && application.status !== "Refusée" && application.status !== "Acceptée")
+    .sort((a, b) => a.deadline.localeCompare(b.deadline))
+    .slice(0, 3);
+
+  return (
+    <>
+      <PageHeading
+        title={
+          <div className="professional-greeting">
+            Bonjour {profile.name.split(" ")[0]} 
+            <span className="greeting-symbol" aria-hidden="true">✳</span>
+          </div>
+        }
+        description="Voici où tu en es. Chaque petit pas compte."
+        action={<span className="date-chip">{new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date())}</span>}
+      />
+      <section className="welcome-banner">
+        <div>
+          <span className="banner-kicker">Ton espace, ton rythme</span>
+          <h2>Fais avancer tes projets, une étape à la fois.</h2>
+          <p>Retrouve ici tes dossiers, tes dates clés et les étudiants prêts à s’entraider.</p>
+        </div>
+        <button className="banner-button" type="button" onClick={() => onNavigate("opportunites")}>
+          Explorer les opportunités <span aria-hidden="true">→</span>
+        </button>
+        <span className="banner-sun" aria-hidden="true">✳</span>
+      </section>
+      <section className="stats-grid" aria-label="Résumé de ton activité">
+        <StatCard label="Mes candidatures" value={data.applications.length} icon="▤" detail="dossiers suivis" />
+        <StatCard label="Dates à venir" value={deadlines.length} icon="▦" detail="prochaines échéances" />
+        <StatCard label="Demandes d’entraide" value={data.aidRequests.length} icon="♡" detail="dans la communauté" />
+        <StatCard label="Offres à vérifier" value={data.opportunityProposals.length} icon="◎" detail="proposées par toi" />
+      </section>
+      <div className="dashboard-grid">
+        <section className="card">
+          <div className="section-title-row">
+            <div><p className="eyebrow">À ne pas manquer</p><h2>Prochaines échéances</h2></div>
+            <button type="button" className="text-button" onClick={() => onNavigate("calendrier")}>Voir le calendrier →</button>
+          </div>
+          {deadlines.length ? (
+            <div className="deadline-list">
+              {deadlines.map((application) => (
+                <div className="deadline-row" key={application.id}>
+                  <span className="date-tile"><strong>{new Date(`${application.deadline}T12:00:00`).getDate()}</strong><small>{new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(new Date(`${application.deadline}T12:00:00`))}</small></span>
+                  <span className="deadline-copy"><strong>{application.title}</strong><small>{application.organization}</small></span>
+                  <span className="status-pill">{application.status}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon="▦" title="Ton agenda est libre pour le moment" description="Ajoute une candidature ou une date importante pour la retrouver ici." action={<ActionButton kind="secondary" onClick={() => onNavigate("suivi-candidatures")}>Ajouter une candidature</ActionButton>} />
+          )}
+        </section>
+        <section className="card momentum-card">
+          <p className="eyebrow">Pour toi</p>
+          <h2>Un bon réseau commence par une question.</h2>
+          <p>Besoin d’un conseil pour préparer un dossier ou trouver une ressource ? La communauté peut t’aider.</p>
+          <ActionButton kind="secondary" onClick={() => onNavigate("communaute")}>Voir l’entraide <span aria-hidden="true">→</span></ActionButton>
+          <div className="momentum-art" aria-hidden="true"><span>+</span><span>✦</span><span>○</span></div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function StatCard({ label, value, icon, detail }: { label: string; value: number; icon: string; detail: string }) {
+  return (
+    <article className="stat-card">
+      <span className="stat-icon"><Icon>{icon}</Icon></span>
+      <span className="stat-label">{label}</span>
+      <strong className="stat-value"><CountUp value={value} /></strong>
+      <span className="stat-detail">{detail}</span>
+    </article>
+  );
+}
+
+function OpportunitiesPage({
+  data,
+  updateData,
+  notify,
+  onOpenOpportunity,
+}: {
+  data: AppData;
+  updateData: UpdateData;
+  notify: (message: string) => void;
+  onOpenOpportunity: (opportunity: VerifiedOpportunity) => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("Tous");
+  const proposals = data.opportunityProposals.filter((item) =>
+    `${item.title} ${item.organizer} ${item.country} ${item.field}`.toLocaleLowerCase("fr").includes(query.toLocaleLowerCase("fr")),
+  );
+  const verified = data.verifiedOpportunities.filter((item) =>
+    (kind === "Tous" || (item.kind ?? "Opportunité") === kind) &&
+    `${item.title} ${item.organizer} ${item.country} ${item.field}`.toLocaleLowerCase("fr").includes(query.toLocaleLowerCase("fr")),
+  );
+
+  function submitProposal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const proposal: OpportunityProposal = {
+      id: makeId(),
+      title: String(form.get("title") ?? "").trim(),
+      organizer: String(form.get("organizer") ?? "").trim(),
+      country: String(form.get("country") ?? "").trim(),
+      field: String(form.get("field") ?? "Tous domaines"),
+      deadline: String(form.get("deadline") ?? ""),
+      officialUrl: String(form.get("officialUrl") ?? "").trim(),
+      notes: String(form.get("notes") ?? "").trim(),
+      submittedAt: localDate(),
+      kind: String(form.get("kind") ?? "Autre"),
+    };
+    updateData((current) => ({ ...current, opportunityProposals: [proposal, ...current.opportunityProposals] }));
+    setShowForm(false);
+    notify("Ta proposition est enregistrée comme non vérifiée.");
+  }
+
+  return (
+    <>
+      <PageHeading title="Opportunités" description="Bourses, stages, emplois, formations, programmes et concours : tout ce qui peut faire avancer ton parcours." action={<ActionButton onClick={() => setShowForm(true)}>＋ Proposer une offre</ActionButton>} />
+      <div className="notice notice-info"><Icon>ⓘ</Icon><span>Les offres publiées doivent être vérifiées et renvoyer vers une source officielle. Aucune bourse fictive n’est affichée.</span></div>
+      <section className="card">
+        <div className="section-title-row">
+          <div><p className="eyebrow">Répertoire</p><h2>Offres vérifiées</h2></div>
+          <span className="count-chip">{data.verifiedOpportunities.length} offre{data.verifiedOpportunities.length === 1 ? "" : "s"} vérifiée{data.verifiedOpportunities.length === 1 ? "" : "s"}</span>
+        </div>
+        <label className="search-field">
+          <Icon>⌕</Icon>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher par nom, pays ou domaine…" aria-label="Rechercher une opportunité" />
+        </label>
+        <div className="filter-row" role="group" aria-label="Type d’opportunité">{["Tous", "Bourse", "Stage", "Emploi", "Formation", "Concours", "Programme", "Appel à candidatures"].map((k) => <button key={k} type="button" className={`chip-button ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>{k}</button>)}</div>
+        {verified.length ? <div className="record-list">{verified.map((item) => <article className="record-card" key={item.id}>
+          <span className="record-icon"><Icon>verified</Icon></span><div className="record-details"><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {formatDate(item.deadline)} · Source confirmée</small></div><button className="button button-secondary" type="button" onClick={() => onOpenOpportunity(item)}>Voir le détail →</button>
+        </article>)}</div> : <EmptyState icon="◎" title="Le répertoire vérifié est en préparation" description="Aucune offre n’est encore confirmée. Seules les propositions contrôlées depuis une source officielle seront publiées." />}
+      </section>
+      <section className="card">
+        <div className="section-title-row"><div><p className="eyebrow">À contrôler</p><h2>Propositions d’opportunités</h2></div><span className="count-chip">{data.opportunityProposals.length}</span></div>
+        {proposals.length ? (
+          <div className="record-list">
+            {proposals.map((item) => <article className="record-card" key={item.id}>
+              <div className="record-main"><span className="record-icon"><Icon>◎</Icon></span><div><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {formatDate(item.deadline)} · <a href={item.officialUrl} target="_blank" rel="noreferrer">Source officielle ↗</a></small></div></div>
+              <span className="status-pill status-review">À vérifier</span>
+            </article>)}
+          </div>
+        ) : (
+          <EmptyState icon="＋" title="Aucune proposition pour l’instant" description="Si tu connais une offre, partage son organisateur, ses conditions et son lien officiel." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Proposer une opportunité</ActionButton>} />
+        )}
+      </section>
+      {(kind === "Tous" || kind === "Concours") && <ContestsPage data={data} updateData={updateData} notify={notify} embedded />}
+      {showForm && <ModalForm title="Proposer une opportunité" onClose={() => setShowForm(false)} onSubmit={submitProposal} submitLabel="Envoyer pour vérification">
+        <p className="form-intro">Ta proposition restera « à vérifier » et ne sera pas présentée comme une offre confirmée.</p>
+        <Field label="Nom de l’offre"><input name="title" required maxLength={100} /></Field>
+        <Field label="Organisateur"><input name="organizer" required maxLength={100} /></Field>
+        <Field label="Type"><select name="kind" defaultValue="Bourse">{["Bourse", "Stage", "Emploi", "Formation", "Concours", "Programme", "Appel à candidatures"].map((k) => <option key={k}>{k}</option>)}</select></Field>
+        <div className="form-grid">
+          <Field label="Pays"><input name="country" required maxLength={60} /></Field>
+          <Field label="Domaine"><select name="field" defaultValue="Tous domaines"><option>Tous domaines</option>{fields.map((field) => <option key={field}>{field}</option>)}</select></Field>
+        </div>
+        <div className="form-grid">
+          <Field label="Date limite"><input name="deadline" type="date" /></Field>
+          <Field label="Lien officiel"><input name="officialUrl" type="url" required placeholder="https://…" /></Field>
+        </div>
+        <Field label="Conditions ou remarques"><textarea name="notes" rows={3} maxLength={500} /></Field>
+      </ModalForm>}
+    </>
+  );
+}
+
+function ContestsPage({
+  data,
+  updateData,
+  notify,
+  embedded = false,
+}: {
+  embedded?: boolean;
+  data: AppData;
+  updateData: UpdateData;
+  notify: (message: string) => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+
+  function addContest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const item: Contest = {
+      id: makeId(),
+      title: String(form.get("title") ?? "").trim(),
+      organizer: String(form.get("organizer") ?? "").trim(),
+      date: String(form.get("date") ?? ""),
+      officialUrl: String(form.get("officialUrl") ?? "").trim(),
+      field: String(form.get("field") ?? "Tous domaines"),
+    };
+    updateData((current) => ({ ...current, contests: [item, ...current.contests] }));
+    setShowForm(false);
+    notify("Concours ajouté à ton calendrier.");
+  }
+
+  return (
+    <>
+      {!embedded && <PageHeading title="Concours & compétitions" description={pageCopy.concours.description} action={<ActionButton onClick={() => setShowForm(true)}>＋ Ajouter un concours</ActionButton>} />}
+      <div className="notice notice-info"><Icon>ⓘ</Icon><span>Ajoute uniquement des événements dont tu peux vérifier l’organisateur et la source officielle.</span></div>
+      <section className="card">
+        <div className="section-title-row"><div><p className="eyebrow">À venir</p><h2>Les rendez-vous qui t’inspirent</h2></div><span className="count-chip">{data.contests.length} concours</span></div>
+        {data.contests.length ? <div className="record-list">
+          {[...data.contests].sort((a, b) => a.date.localeCompare(b.date)).map((contest) => <article className="record-card" key={contest.id}>
+            <span className="record-icon icon-warm"><Icon>◇</Icon></span><div className="record-details"><h3>{contest.title}</h3><p>{contest.organizer} · {contest.field}</p><small>{formatDate(contest.date)} · <a href={contest.officialUrl} target="_blank" rel="noreferrer">Site officiel ↗</a></small></div>
+          </article>)}
+        </div> : <EmptyState icon="◇" title="Aucun concours enregistré" description="Ajoute un concours avec son organisateur, sa date et son lien officiel pour le suivre." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Ajouter un concours</ActionButton>} />}
+      </section>
+      {showForm && <ModalForm title="Ajouter un concours" onClose={() => setShowForm(false)} onSubmit={addContest} submitLabel="Ajouter au calendrier">
+        <Field label="Nom du concours"><input name="title" required maxLength={120} /></Field>
+        <Field label="Organisateur"><input name="organizer" required maxLength={100} /></Field>
+        <div className="form-grid"><Field label="Date limite ou date de l’événement"><input name="date" type="date" required /></Field><Field label="Domaine"><select name="field" defaultValue="Tous domaines"><option>Tous domaines</option>{fields.map((field) => <option key={field}>{field}</option>)}</select></Field></div>
+        <Field label="Lien officiel"><input name="officialUrl" type="url" required placeholder="https://…" /></Field>
+      </ModalForm>}
+    </>
+  );
+}
+
+type CalendarItem = { id: string; title: string; date: string; label: string };
+
+function CalendarPage({
+  data,
+  updateData,
+  notify,
+}: {
+  data: AppData;
+  updateData: UpdateData;
+  notify: (message: string) => void;
+}) {
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [showForm, setShowForm] = useState(false);
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const monthName = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" }).format(month);
+  const calendarItems: CalendarItem[] = [
+    ...data.applications.filter((item) => item.deadline).map((item) => ({ id: item.id, title: item.title, date: item.deadline, label: "Candidature" })),
+    ...data.contests.map((item) => ({ id: item.id, title: item.title, date: item.date, label: "Concours" })),
+    ...data.calendarEntries.map((item) => ({ id: item.id, title: item.title, date: item.date, label: "Personnel" })),
+  ];
+  const firstDay = new Date(year, monthIndex, 1).getDay();
+  const offset = (firstDay + 6) % 7;
+  const dayCount = new Date(year, monthIndex + 1, 0).getDate();
+  const cells = [...Array<null>(offset).fill(null), ...Array.from({ length: dayCount }, (_, index) => index + 1)];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const today = localDate();
+
+  function saveEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const item: CalendarEntry = {
+      id: makeId(),
+      title: String(form.get("title") ?? "").trim(),
+      date: String(form.get("date") ?? ""),
+      notes: String(form.get("notes") ?? "").trim(),
+    };
+    updateData((current) => ({ ...current, calendarEntries: [item, ...current.calendarEntries] }));
+    setShowForm(false);
+    notify("Date ajoutée au calendrier.");
+  }
+
+  return (
+    <>
+      <PageHeading title="Mon calendrier" description={pageCopy.calendrier.description} action={<ActionButton onClick={() => setShowForm(true)}>＋ Ajouter une date</ActionButton>} />
+      <section className="card calendar-card">
+        <div className="calendar-toolbar">
+          <div><p className="eyebrow">Agenda étudiant</p><h2>{monthName}</h2></div>
+          <div className="calendar-controls"><button className="icon-button" aria-label="Mois précédent" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}>←</button><button className="text-button" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Aujourd’hui</button><button className="icon-button" aria-label="Mois suivant" onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}>→</button></div>
+        </div>
+        <div className="calendar-grid" role="grid" aria-label={`Calendrier de ${monthName}`}>
+          {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
+          {cells.map((day, index) => {
+            const date = day ? `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}` : "";
+            const items = calendarItems.filter((item) => item.date === date);
+            return <div className={`calendar-cell ${date === today ? "is-today" : ""}`} role="gridcell" key={`${date || "vide"}-${index}`}>
+              {day && <><span className="calendar-day">{day}</span>{items.slice(0, 2).map((item) => <span className={`calendar-event ${item.label === "Concours" ? "event-gold" : ""}`} key={`${item.label}-${item.id}`} title={`${item.label} : ${item.title}`}>{item.title}</span>)}{items.length > 2 && <small>+{items.length - 2} autres</small>}</>}
+            </div>;
+          })}
+        </div>
+      </section>
+      <section className="card">
+        <div className="section-title-row"><div><p className="eyebrow">À venir</p><h2>Prochaines dates</h2></div></div>
+        {calendarItems.filter((item) => item.date >= today).sort((a, b) => a.date.localeCompare(b.date)).length ? (
+          <div className="deadline-list">{calendarItems.filter((item) => item.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 8).map((item) => <div className="deadline-row" key={`${item.label}-${item.id}`}><span className="date-tile"><strong>{new Date(`${item.date}T12:00:00`).getDate()}</strong><small>{new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(new Date(`${item.date}T12:00:00`))}</small></span><span className="deadline-copy"><strong>{item.title}</strong><small>{item.label}</small></span></div>)}</div>
+        ) : <EmptyState icon="▦" title="Aucune date à venir" description="Les dates de tes candidatures et concours apparaîtront automatiquement ici." />}
+      </section>
+      {showForm && <ModalForm title="Ajouter une date" onClose={() => setShowForm(false)} onSubmit={saveEvent} submitLabel="Enregistrer">
+        <Field label="Nom de l’événement"><input name="title" required maxLength={100} /></Field>
+        <Field label="Date"><input name="date" type="date" required /></Field>
+        <Field label="Notes"><textarea name="notes" rows={3} maxLength={400} /></Field>
+      </ModalForm>}
+    </>
+  );
+}
+
+function AssistantPage({
+  data,
+  updateData,
+}: {
+  data: AppData;
+  updateData: UpdateData;
+}) {
+  const [message, setMessage] = useState("");
+
+  function sendMessage(text = message) {
+    const content = text.trim();
+    if (!content) return;
+    const now = new Date().toISOString();
+    updateData((current) => ({
+      ...current,
+      assistantMessages: [
+        ...current.assistantMessages,
+        { id: makeId(), role: "student", text: content, sentAt: now },
+        { id: makeId(), role: "system", text: "L’assistant IA n’est pas encore connecté. Ta question n’a pas été envoyée et reste enregistrée sur cet appareil.", sentAt: now },
+      ],
+    }));
+    setMessage("");
+  }
+
+  return (
+    <>
+      <PageHeading title="Assistant IA" description={pageCopy["assistant-ia"].description} />
+      <section className="assistant-layout">
+        <div className="card assistant-card">
+          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill status-offline">Service non connecté</span></div>
+          <div className="assistant-notice"><strong>Connexion IA en attente</strong><p>Le service d’intelligence artificielle n’est pas configuré dans cette version. Tes questions ne sont ni envoyées ni traitées par un modèle.</p></div>
+          <div className="chat-log" aria-live="polite">
+            {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Tu peux préparer une question ici. Elle ne sera pas envoyée tant qu’un service IA n’est pas relié.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
+            {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Information"}</small><p>{item.text}</p></div>)}
+          </div>
+          <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1000} placeholder="Écris ta question (elle restera sur cet appareil)…" aria-label="Ta question pour l’assistant" />
+            <ActionButton type="submit" disabled={!message.trim()}>Préparer ma question <span aria-hidden="true">→</span></ActionButton>
+          </form>
+        </div>
+        <aside className="card assistant-side">
+          <p className="eyebrow">En attendant</p><h2>On peut déjà avancer.</h2>
+          <p className="muted">Suis tes dates importantes et partage tes questions avec les autres étudiants.</p>
+          <ul className="assistant-links"><li><span>01</span>Complète ton profil étudiant</li><li><span>02</span>Ajoute tes candidatures au suivi</li><li><span>03</span>Demande un coup de main à la communauté</li></ul>
+        </aside>
+      </section>
+    </>
+  );
+}
+
+const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
+const allPageIds: PageId[] = [...(Object.keys(pageCopy) as PageId[]), ...NEW_IDS];
+const AUTH_PAGES: PageId[] = ["connexion", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email"];
+const ROLE_TITLES: Partial<Record<PageId, string>> = {
+  "espace-organisation": "Tableau de bord organisation", "organisation-profil": "Profil de l’organisation", "organisation-publier": "Publier une opportunité", "organisation-offres": "Gestion des offres",
+  "candidatures-recues": "Candidatures reçues", "organisation-statistiques": "Statistiques", "organisation-notifications": "Notifications", "organisation-parametres": "Paramètres",
+  administration: "Tableau de bord administratif", "admin-utilisateurs": "Utilisateurs", "admin-organisations": "Organisations", "admin-validation": "Validation des publications", "admin-signalements": "Modération et signalements",
+  "admin-statistiques": "Rapports et statistiques", "admin-journal": "Journal d’activité", "admin-parametres": "Paramètres d’administration", "admin-administrateurs": "Administrateurs", "admin-outils": "Outils avancés",
+};
+
+function routeFromHash(): PageId {
+  const route = window.location.hash.replace(/^#\/?/, "").split("/")[0];
+  return allPageIds.includes(route as PageId) ? route as PageId : "accueil";
+}
+
+function contextFromHash(): string {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/");
+  try {
+    return decodeURIComponent(parts[1] ?? "");
+  } catch {
+    return "";
+  }
+}
+
+function ReportBox({ onSend }: { onSend: (reason: string) => void }) {
+  return (
+    <details className="card report-box">
+      <summary>Signaler cette offre</summary>
+      <form className="form-stack" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const f = new FormData(form); onSend(`${String(f.get("reason"))}${String(f.get("detail") ?? "").trim() ? ` — ${String(f.get("detail")).trim()}` : ""}`); form.reset(); }}>
+        <Field label="Motif"><select name="reason" defaultValue="Information erronée"><option>Information erronée</option><option>Offre suspecte ou frauduleuse</option><option>Contenu inapproprié</option><option>Autre</option></select></Field>
+        <Field label="Précisions (facultatif)"><textarea name="detail" rows={2} maxLength={400} /></Field>
+        <div><ActionButton type="submit" kind="secondary">Envoyer le signalement</ActionButton></div>
+      </form>
+    </details>
+  );
+}
+
+const REDIRECTS: Partial<Record<PageId, PageId>> = { concours: "opportunites", "groupes-etude": "messages", profil: "parametres", "simulateur-entretien": "assistant-ia" };
+
+function App() {
+  const [shared, setShared] = useState<Shared>(() => loadShared());
+  const [priv, setPriv] = useState<AppData>(emptyAppData);
+  const [privOwner, setPrivOwner] = useState("");
+  const [page, setPage] = useState<PageId>(() => routeFromHash());
+  const [context, setContext] = useState(() => contextFromHash());
+  const [authCtx, setAuthCtx] = useState<AuthCtx>({ email: "" });
+  const [storageMessage, setStorageMessage] = useState("");
+  const [notice, setNotice] = useState("");
+  const startedRef = useRef(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [uiLang, setUiLang] = useState("en");
+
+  useEffect(() => {
+    if (!startedRef.current) {
+      startedRef.current = true;
+
+      // Initialize theme from localStorage when app starts
+      const storedTheme = localStorage.getItem("theme");
+      if (storedTheme === "dark") setDarkMode(true);
+      else if (storedTheme === "light") setDarkMode(false);
+      
+      // Initialize language from localStorage when app starts
+      const storedLang = localStorage.getItem("language");
+      if (storedLang === "fr") setUiLang("fr");
+      else setUiLang("en");
+    }
+  }, []);
+
+  // Sync darkMode with document html element
+  useEffect(() => {
+    const html = document.documentElement;
+    if (darkMode) {
+      html.classList.add("dark");
+      html.setAttribute("data-theme", "dark");
+    } else {
+      html.classList.remove("dark");
+      html.removeAttribute("data-theme");
+    }
+  }, [darkMode]);
+
+  // Save darkMode preference to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem("theme", darkMode ? "dark" : "light");
+    } catch (e) {
+      // localStorage not available, ignore
+    }
+  }, [darkMode]);
+
+  // Save language preference to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem("language", uiLang);
+    } catch (e) {
+      // localStorage not available, ignore
+    }
+  }, [uiLang]);
+
+  useEffect(() => { saveShared(shared); }, [shared]);
+
+  // Une autre fenêtre a modifié les données partagées (messages, offres…) : on se met à jour.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) { if (event.key === SHARED_KEY) setShared(loadShared()); }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const sessionAccount = shared.session ? shared.accounts.find((item) => item.id === shared.session?.accountId) : undefined;
+  const account = sessionAccount && sessionAccount.status === "Actif" ? sessionAccount : null;
+
+  useEffect(() => {
+    if (!account || account.role !== "student") { setPrivOwner(""); return; }
+    if (privOwner === account.id) return;
+    const loaded = loadAppData(account.id);
+    let next = loaded.data;
+    if (!next.profile && account.student) {
+      next = { ...next, profile: { name: account.name, email: account.email, university: account.student.university, field: account.student.field, specialty: account.student.specialty, sharePresence: false } };
+    }
+    setPriv(next);
+    setPrivOwner(account.id);
+    setStorageMessage(loaded.error ?? "");
+  }, [account, privOwner]);
+
+  useEffect(() => {
+    if (!account || account.role !== "student" || privOwner !== account.id) return;
+    try { saveAppData(account.id, priv); } catch { setStorageMessage("Le navigateur n’a pas pu enregistrer tes modifications localement."); }
+  }, [priv, privOwner, account]);
+
+  const data: AppData = { ...priv, opportunityProposals: shared.proposals, verifiedOpportunities: shared.verified };
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  function updateData(update: (current: AppData) => AppData) {
+    const next = update(dataRef.current);
+    dataRef.current = next;
+    setPriv({ ...next, opportunityProposals: [], verifiedOpportunities: [] });
+    setShared((current) => ({ ...current, proposals: next.opportunityProposals, verified: next.verifiedOpportunities }));
+  }
+
+  function navigate(destination: PageId, contextId?: string, replace = false) {
+    const wanted = REDIRECTS[destination] ?? destination;
+    const target = account && AUTH_PAGES.includes(wanted) ? homePage(account.role) : wanted;
+    const suffix = contextId && target === destination ? `/${encodeURIComponent(contextId)}` : "";
+    window.history[replace ? "replaceState" : "pushState"](null, "", `#/${target}${suffix}`);
+    setPage(target);
+    setContext(suffix ? (contextId ?? "") : "");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  useEffect(() => {
+    function syncRoute() { setPage(routeFromHash()); setContext(contextFromHash()); }
+    window.addEventListener("hashchange", syncRoute);
+    window.addEventListener("popstate", syncRoute);
+    return () => { window.removeEventListener("hashchange", syncRoute); window.removeEventListener("popstate", syncRoute); };
+  }, []);
+
+  useEffect(() => {
+    if (!account) {
+      if (!PUBLIC_PAGES.includes(page)) navigate("connexion", undefined, true);
+      return;
+    }
+    if (!startedRef.current) {
+      startedRef.current = true;
+      if (page === "accueil" && window.location.hash === "") { navigate(homePage(account.role), undefined, true); return; }
+    }
+    const moved = REDIRECTS[page];
+    if (moved) { navigate(moved, undefined, true); return; }
+    if (AUTH_PAGES.includes(page) || (!PUBLIC_PAGES.includes(page) && !canAccess(account.role, page))) navigate(homePage(account.role), undefined, true);
+  }, [account, page]);
+
+  function notify(message: string) {
+    setNotice(message);
+    window.setTimeout(() => setNotice(""), 3200);
+  }
+
+  function logoutNow() {
+    if (account) setShared((current) => logoutAccount(current, account.email));
+    navigate("accueil");
+  }
+
+
+  const profile = data.profile;
+
+  function startApplication(opportunity: VerifiedOpportunity) {
+    const application: Application = {
+      id: makeId(),
+      title: opportunity.title,
+      organization: opportunity.organizer,
+      deadline: opportunity.deadline,
+      status: "À préparer",
+      notes: `Source officielle : ${opportunity.officialUrl}`,
+    };
+    updateData((current) => ({ ...current, applications: [application, ...current.applications] }));
+    if (opportunity.ownerId && account && profile && !shared.received.some((r) => r.offerId === opportunity.id && r.applicantId === account.id)) {
+      const received: ReceivedApplication = { id: makeId(), offerId: opportunity.id, offerTitle: opportunity.title, ownerId: opportunity.ownerId, applicantId: account.id, applicantName: profile.name, applicantEmail: profile.email, university: profile.university, field: profile.field, specialty: profile.specialty ?? "", status: "Reçue", submittedAt: new Date().toISOString(), note: "" };
+      setShared((current) => addLog({ ...current, received: [received, ...current.received] }, account.email, `Candidature envoyée : ${opportunity.title}`));
+    }
+    notify("L’offre a été ajoutée à ton suivi de candidatures.");
+    navigate("suivi-candidatures");
+  }
+
+  function sendReport(offer: VerifiedOpportunity, reason: string) {
+    if (!account) return;
+    const report: Report = { id: makeId(), targetId: offer.id, targetLabel: offer.title, reason, reporter: account.email, createdAt: new Date().toISOString(), status: "Ouvert", resolution: "" };
+    setShared((current) => addLog({ ...current, reports: [report, ...current.reports] }, account.email, `Signalement : ${offer.title}`));
+    notify("Merci, ton signalement a été transmis à l’équipe.");
+  }
+
+  if (page === "accueil") return <LandingPage onNavigate={navigate} />;
+
+  if (!account) {
+    if (!AUTH_PAGES.includes(page)) return null;
+    return <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />;
+  }
+  if (AUTH_PAGES.includes(page) || REDIRECTS[page] || !canAccess(account.role, page)) return null;
+
+  const sp: SpaceProps = { account, shared, update: setShared, notify, onNavigate: navigate };
+  const prefs = prefsOf(account);
+
+  if (account.role !== "student") {
+    return (
+      <ThemeProvider>
+        <LanguageProvider>
+          <>
+            <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
+              {page === "espace-organisation" && <OrgDashboard {...sp} />}
+              {page === "organisation-profil" && <OrgProfile {...sp} />}
+              {page === "organisation-publier" && <OrgPublish {...sp} />}
+              {page === "organisation-offres" && <OrgOffers {...sp} />}
+              {page === "candidatures-recues" && <OrgApplications {...sp} />}
+              {page === "organisation-statistiques" && <OrgStats {...sp} />}
+              {page === "organisation-notifications" && <OrgNotifications {...sp} />}
+              {(page === "organisation-parametres" || page === "admin-parametres") && <SettingsHub {...sp} />}
+              {page === "messages" && <ChatPage {...sp} context={context} />}
+              {page === "administration" && <AdminDashboard {...sp} />}
+              {page === "admin-utilisateurs" && <AdminUsers {...sp} />}
+              {page === "admin-organisations" && <AdminOrgs {...sp} />}
+              {page === "admin-validation" && <AdminValidation {...sp} />}
+              {page === "admin-signalements" && <AdminReports {...sp} />}
+              {page === "admin-statistiques" && <AdminStats {...sp} />}
+              {page === "admin-journal" && <AdminLog {...sp} />}
+              {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
+              {page === "admin-outils" && <SuperTools {...sp} />}
+            </RoleShell>
+            {notice && <div className="toast" role="status">{notice}</div>}
+          </>
+        </LanguageProvider>
+      </ThemeProvider>
+    );
+  }
+
+  if (!profile) return null;
+  const copyTitle = (pageCopy as Partial<Record<PageId, { title: string }>>)[page]?.title ?? ROLE_TITLES[page] ?? (page === "messages" ? "Messages" : "");
+  const selectedOffer = data.verifiedOpportunities.find((item) => item.id === context) ?? null;
+  const applications = data.applications.length;
+
+  return (
+    <ThemeProvider>
+      <LanguageProvider>
+        <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${darkMode ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+          <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} onNavigate={navigate} onLeave={logoutNow} />
+          <div className="app-main">
+            <header className="app-topbar">
+              <div className="mobile-brand"><span className="brand-mark"><Icon>✳</Icon></span><strong>Student World AI</strong></div>
+              <span className="topbar-context">{copyTitle}</span>
+              <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
+              <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label="Ouvrir mes paramètres">
+                <span>{account.name}</span>
+                <Avatar name={account.name} photo={account.photo} size={32} />
+              </button>
+            </header>
+            <main className="page-content" key={`${page}-${context}`}>
+              {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
+              {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
+              {page === "opportunites" && <OpportunitiesPage data={data} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
+              {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
+              {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
+              {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}
+              {page === "bibliotheque" && <LibraryHub {...sp} />}
+              {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
+              {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
+              {page === "communaute" && <HelpHub {...sp} />}
+
+              {page === "apprentissage-langues" && <LangueHub />}
+
+              {page === "messages" && <ChatPage {...sp} context={context} />}
+              {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} />}
+              {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
+              {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
+              <footer className="app-footer">Student World AI <span>·</span> Une communauté qui avance ensemble.</footer>
+            </main>
+          </div>
+          <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
+          {notice && <div className="toast" role="status">{notice}</div>}
+        </div>
+      </LanguageProvider>
+    </ThemeProvider>
+  );
+}
+
+export default App;
