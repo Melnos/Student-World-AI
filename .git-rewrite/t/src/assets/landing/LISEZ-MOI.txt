@@ -1,0 +1,4 @@
+Dépose ici tes images pour l'accueil (elles s'affichent en haut des cartes en profondeur).
+Noms attendus : opportunites, candidatures, bibliotheque, communaute
+Formats : .webp, .jpg, .jpeg ou .png (de préférence 800 x 400, compressées).
+Sans image, la carte affiche son dessin d'interface.
