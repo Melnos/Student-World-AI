@@ -1,49 +1,59 @@
 # Student World AI
 
-Application React en français, structurée autour des 21 écrans prévus pour Student World AI et de son identité visuelle : vert profond, accents orange, typographies éditoriales et navigation par espaces.
+Application React/Vite utilisant Firebase Authentication, Cloud Firestore et Firebase Hosting. Les opérations sécurisées ainsi que l’assistant IA et les fichiers de la bibliothèque sont servis par le backend Express hébergé sur Render. Les fichiers sont stockés dans Supabase Storage.
 
-## Démarrer
+## Développement local
 
-```sh
+```powershell
 npm install
 npm run dev
 ```
 
-Le navigateur ouvre l’application locale. Pour vérifier le bundle de production :
+Copier `.env.example` vers `.env` et renseigner les paramètres Firebase Web, Supabase et l’URL du backend Render. Les valeurs `VITE_*` sont intégrées au navigateur : elles ne doivent contenir aucun secret. La clé Supabase côté client doit être la clé anon/publishable, jamais la clé service role.
 
-```sh
+Vérifier le build avant déploiement :
+
+```powershell
 npm run build
-npm run preview
 ```
 
-## Écrans
+## Firebase (forfait Spark)
 
-- Accueil public et connexion/inscription.
-- Tableau de bord, opportunités, détail d’offre vérifiée, suivi des candidatures, concours et calendrier.
-- Bibliothèque, espace de travail, assistant IA et simulateur d’entretien.
-- Entraide, groupes d’étude, progression et notifications.
-- Profil, paramètres, espace organisation, candidatures reçues et administration.
+Dans la console Firebase :
 
-La navigation est accessible depuis le menu latéral et chaque écran possède une route `#/...` partageable ou rechargeable.
+1. Activer **Authentication > Sign-in method > Email/Password**, **Google** et **GitHub**. Configurer les identifiants OAuth GitHub et autoriser les domaines du site.
+2. Créer Cloud Firestore.
+3. Déployer l’hébergement et les règles Firestore :
 
-## Limites de cette version
+   ```powershell
+   npm run build
+   firebase deploy --only hosting,firestore:rules
+   ```
 
-Les données de démonstration sont conservées dans le stockage local du navigateur. Le profil n’est pas encore un compte sécurisé : il n’y a ni authentification, ni synchronisation, ni messagerie partagée, ni rôles réellement protégés. Les offres restent vides tant qu’elles n’ont pas été vérifiées et ajoutées; aucun organisme ni financement fictif n’est présenté comme réel. L’assistant IA, les notifications courriel et les flux de candidatures d’organisations sont des interfaces locales, sans service distant connecté. La 3D n’est pas incluse.
+Les règles Firestore refusent les accès directs depuis le navigateur. Les données sont lues et modifiées par le backend Render avec Firebase Admin. Aucune Cloud Function ni Firebase Storage n’est utilisé.
 
-## Comptes, rôles et espaces (version locale)
+## Backend Express sur Render
 
-Quatre rôles : étudiant, organisation, administrateur, super administrateur. Chaque rôle a son propre espace et sa propre navigation.
+Configurer le service Render avec le dossier racine `backend`, la commande de démarrage `npm start` et Node.js 22 ou plus récent. Ajouter les variables d’environnement suivantes dans Render :
 
-- **Inscription** : seuls « étudiant » et « organisation » sont proposés. Aucun choix d'inscription ne donne un rôle d'administration.
-- **Connexion** : e-mail et mot de passe. Le rôle est lu dans le compte enregistré, puis l'utilisateur est dirigé vers son espace (étudiant : tableau de bord ; organisation : espace organisation ; administrateurs : administration).
-- **Pages d'authentification** : inscription, connexion, vérification de l'e-mail, mot de passe oublié, réinitialisation, déconnexion. Les sessions expirent après 12 heures.
-- **Super administrateur** : copie `.env.example` en `.env.local`, renseigne `VITE_SUPERADMIN_EMAIL`, redémarre, puis crée un compte avec cette adresse. Il peut ensuite créer des administrateurs depuis « Administrateurs ».
-- **Filières** : 30 familles et une option « Autre », avec recherche et spécialité précise (`src/families.ts`).
-- **Circuit complet** : une organisation publie une offre, un administrateur la valide, elle apparaît chez les étudiants, un étudiant postule, l'organisation voit la candidature.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` : JSON du compte de service Firebase du projet (secret).
+- `SUPERADMIN_EMAIL` : adresse autorisée à obtenir le rôle super administrateur lors de son premier provisionnement.
+- `OPENAI_API_KEY` : clé privée du fournisseur compatible OpenAI (secret).
+- `OPENAI_BASE_URL` : facultatif, par défaut `https://api.openai.com/v1`.
+- `OPENAI_MODEL` : facultatif, par défaut `gpt-4o-mini`.
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` : secrets utilisés pour les opérations Storage signées.
+- `SUPABASE_BUCKET` : nom du bucket Supabase, par défaut `library`.
+- `CORS_ORIGIN` : origine exacte du site Firebase Hosting.
 
-### Important : sécurité
-Cette version enregistre tout dans le navigateur. Les mots de passe sont hachés (SHA-256 avec sel), mais les rôles et les permissions **ne sont pas protégés côté serveur** : quelqu'un qui modifie le stockage de son navigateur peut contourner l'interface. Les codes de confirmation et de réinitialisation sont affichés à l'écran (aucun e-mail n'est envoyé).
-Pour la production, ces éléments doivent passer par le backend (AWS Cognito avec groupes, règles d'autorisation AWS Amplify, envoi d'e-mails).
+Le backend assure le provisionnement des profils et rôles, la lecture/écriture des données partagées, les opérations d’administration, les liens d’upload/téléchargement signés de Supabase et la route `/api/ai/chat`. Toutes les routes sensibles vérifient le jeton Firebase ID; l’assistant valide aussi le statut actif du compte. L’URL publique du service Render doit être définie comme `VITE_API_BASE_URL` dans les variables de build de Hosting (ou dans `.env` avant `npm run build`).
 
-## Photos de l'accueil
-Les photos viennent de Pexels et Unsplash et changent à chaque visite. Pour ne plus dépendre d'internet : `npm run photos` les télécharge dans `src/assets/landing`. Supprime ensuite celles qui ne te plaisent pas. La liste est dans `src/photo-list.json`.
+## Supabase Storage
+
+Créer un bucket privé (par défaut `library`) avec une limite de fichier de 30 Mo. L’application ne requiert pas de politique publique : Render utilise la clé service role pour générer des liens temporaires d’upload et de téléchargement, après vérification de l’identité Firebase et des métadonnées. Dans les variables de build Vite, configurer `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (clé publique anon/publishable) et `VITE_SUPABASE_BUCKET`. Ne jamais exposer `SUPABASE_SERVICE_ROLE_KEY` au navigateur.
+
+## Authentification et migration
+
+- E-mail/mot de passe, vérification, réinitialisation et OAuth Google/GitHub restent gérés par Firebase Authentication.
+- Les comptes Firebase existants doivent se reconnecter pour provisionner/actualiser leur profil et leur rôle dans Firestore. Les anciens mots de passe locaux ne sont pas transférables.
+- Les anciens dépôts encore présents uniquement dans IndexedDB du navigateur sont téléversés vers Supabase lorsque leur propriétaire se reconnecte sur ce navigateur.
+- Les fichiers déjà enregistrés dans Firebase Storage ne sont pas transférés automatiquement; il faut les copier une fois vers le bucket Supabase avant de retirer l’ancien bucket.

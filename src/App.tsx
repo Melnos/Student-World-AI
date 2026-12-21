@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { emptyAppData, loadAppData, saveAppData } from "./storage";
 import { FAMILIES as fields } from "./families";
-import { PUBLIC_PAGES, SHARED_KEY, addLog, canAccess, homePage, loadShared, logout as logoutAccount, prefsOf, saveShared, unreadCount, emptyShared } from "./accounts";
+import { PUBLIC_PAGES, addLog, canAccess, homePage, loadShared, prefsOf, saveShared, unreadCount, watchShared, emptyShared } from "./accounts";
 import type { ReceivedApplication, Report, Shared } from "./accounts";
 import AuthScreen from "./AuthScreens";
 import type { AuthCtx, AuthView } from "./AuthScreens";
@@ -33,6 +33,9 @@ import LangueHub from "./LangueHub";
 import { AdvancementToasts, ProgressionPage } from "./Progress";
 import SettingsHub from "./SettingsHub";
 import WorkspaceHub from "./WorkspaceHub";
+import { askAssistant } from "./assistant";
+import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
+import { firebaseAuth } from "./firebase";
 import { Avatar, CountUp } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
 import { LanguageProvider } from "./LanguageContext";
@@ -736,20 +739,42 @@ function AssistantPage({
   updateData: UpdateData;
 }) {
   const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+  const [assistantError, setAssistantError] = useState("");
 
-  function sendMessage(text = message) {
+  async function sendMessage(text = message) {
     const content = text.trim();
-    if (!content) return;
+    if (!content || sending) return;
     const now = new Date().toISOString();
+    const userMessage = { id: makeId(), role: "student" as const, text: content, sentAt: now };
+    const conversation = [
+      ...data.assistantMessages,
+      userMessage,
+    ].slice(-20).map((item) => ({
+      role: item.role === "student" ? "user" as const : "assistant" as const,
+      content: item.text,
+    }));
     updateData((current) => ({
       ...current,
-      assistantMessages: [
-        ...current.assistantMessages,
-        { id: makeId(), role: "student", text: content, sentAt: now },
-        { id: makeId(), role: "system", text: "L’assistant IA n’est pas encore connecté. Ta question n’a pas été envoyée et reste enregistrée sur cet appareil.", sentAt: now },
-      ],
+      assistantMessages: [...current.assistantMessages, userMessage],
     }));
     setMessage("");
+    setSending(true);
+    setAssistantError("");
+    try {
+      const result = await askAssistant(conversation);
+      updateData((current) => ({
+        ...current,
+        assistantMessages: [
+          ...current.assistantMessages,
+          { id: makeId(), role: "system", text: result.reply, sentAt: new Date().toISOString() },
+        ],
+      }));
+    } catch (error) {
+      setAssistantError(error instanceof Error ? error.message : "L’assistant IA n’a pas pu répondre.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -757,15 +782,15 @@ function AssistantPage({
       <PageHeading title="Assistant IA" description={pageCopy["assistant-ia"].description} />
       <section className="assistant-layout">
         <div className="card assistant-card">
-          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill status-offline">Service non connecté</span></div>
-          <div className="assistant-notice"><strong>Connexion IA en attente</strong><p>Le service d’intelligence artificielle n’est pas configuré dans cette version. Tes questions ne sont ni envoyées ni traitées par un modèle.</p></div>
+          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill">Firebase Functions</span></div>
           <div className="chat-log" aria-live="polite">
-            {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Tu peux préparer une question ici. Elle ne sera pas envoyée tant qu’un service IA n’est pas relié.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
+            {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Pose une question pour obtenir une réponse de l’assistant.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
             {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Information"}</small><p>{item.text}</p></div>)}
           </div>
+          {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
           <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1000} placeholder="Écris ta question (elle restera sur cet appareil)…" aria-label="Ta question pour l’assistant" />
-            <ActionButton type="submit" disabled={!message.trim()}>Préparer ma question <span aria-hidden="true">→</span></ActionButton>
+            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1000} placeholder="Écris ta question…" aria-label="Ta question pour l’assistant" />
+            <ActionButton type="submit" disabled={!message.trim() || sending}>{sending ? "Réponse en cours…" : "Envoyer"} <span aria-hidden="true">→</span></ActionButton>
           </form>
         </div>
         <aside className="card assistant-side">
@@ -819,10 +844,9 @@ const REDIRECTS: Partial<Record<PageId, PageId>> = { concours: "opportunites", "
 
 function App() {
   const [shared, setShared] = useState<Shared>(emptyShared);
-// Load shared data from backend on mount
-useEffect(() => {
-  loadShared().then(setShared);
-}, []);
+  const [sharedLoaded, setSharedLoaded] = useState(false);
+  const [authUid, setAuthUid] = useState("");
+  const skipNextSharedSave = useRef(false);
   const [priv, setPriv] = useState<AppData>(emptyAppData);
   const [privOwner, setPrivOwner] = useState("");
   const [page, setPage] = useState<PageId>(() => routeFromHash());
@@ -880,21 +904,99 @@ useEffect(() => {
     }
   }, [uiLang]);
 
-  // Sauvegarde des données partagées en arrière-plan (déconnecté du moment critique)
-useEffect(() => {
-  // saveShared est asynchrone ; on lance le sauvegarde sans attendre ici pour ne pas bloquer le montage
-  saveShared(shared).catch(() => {/* ignore errors during mount */});
-}, [shared]);
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    let unsubscribeData: (() => void) | undefined;
+    try {
+      unsubscribe = watchFirebaseUser((user) => {
+        if (!active) return;
+        unsubscribeData?.();
+        unsubscribeData = undefined;
+        setAuthUid(user?.uid ?? "");
+        setSharedLoaded(false);
+        setStorageMessage("");
+        setShared(emptyShared);
+        if (!user) {
+          setSharedLoaded(true);
+          return;
+        }
+        void loadShared().then((loaded) => {
+          if (!active) return;
+          const account = loaded.accounts.find((item) => item.id === user.uid || item.email === user.email);
+          const session = user.emailVerified && account
+            ? { accountId: account.id, startedAt: Date.now() }
+            : null;
+          skipNextSharedSave.current = true;
+          setShared({ ...loaded, session });
+          setSharedLoaded(true);
+          unsubscribeData = watchShared((latest) => {
+            if (!active) return;
+            const latestAccount = latest.accounts.find((item) => item.id === user.uid || item.email === user.email);
+            skipNextSharedSave.current = true;
+            setShared({
+              ...latest,
+              session: user.emailVerified && latestAccount
+                ? { accountId: latestAccount.id, startedAt: Date.now() }
+                : null,
+            });
+          }, (error) => {
+            if (active) setStorageMessage(error.message || "La synchronisation des données partagées a échoué.");
+          });
+        }).catch((error: unknown) => {
+          if (!active) return;
+          setStorageMessage(error instanceof Error ? error.message : "Impossible de charger les données partagées.");
+          setSharedLoaded(true);
+        });
+      });
+      const onAuthReady = () => {
+        const user = firebaseAuth?.currentUser;
+        if (!user || unsubscribeData) return;
+        unsubscribeData = watchShared((latest) => {
+          if (!active) return;
+          const account = latest.accounts.find((item) => item.id === user.uid || item.email === user.email);
+          skipNextSharedSave.current = true;
+          setShared({
+            ...latest,
+            session: user.emailVerified && account
+              ? { accountId: account.id, startedAt: Date.now() }
+              : null,
+          });
+          setSharedLoaded(true);
+          setStorageMessage("");
+        }, (error) => {
+          if (active) setStorageMessage(error.message || "La synchronisation des données partagées a échoué.");
+        });
+      };
+      window.addEventListener("student-world-ai:auth-ready", onAuthReady);
+      const cleanupReadyListener = () => window.removeEventListener("student-world-ai:auth-ready", onAuthReady);
+      return () => {
+        active = false;
+        unsubscribe?.();
+        unsubscribeData?.();
+        cleanupReadyListener();
+      };
+    } catch (error) {
+      setStorageMessage(error instanceof Error ? error.message : "Firebase Authentication n’est pas configuré.");
+      setSharedLoaded(true);
+    }
+    return () => {
+      active = false;
+      unsubscribe?.();
+      unsubscribeData?.();
+    };
+  }, []);
 
-  // Une autre fenêtre a modifié les données partagées (messages, offres…) : on se met à jour.
   useEffect(() => {
-    function onStorage(event: StorageEvent) { if (event.key === SHARED_KEY) loadShared().then(setShared); }
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-  useEffect(() => {
-    loadShared().then(setShared);
-  }, []);
+    if (!sharedLoaded || !authUid) return;
+    if (skipNextSharedSave.current) {
+      skipNextSharedSave.current = false;
+      return;
+    }
+    void saveShared(shared).then(() => setStorageMessage("")).catch((error: unknown) => {
+      setStorageMessage(error instanceof Error ? error.message : "Impossible d’enregistrer les données partagées.");
+    });
+  }, [shared, sharedLoaded, authUid]);
 
   const sessionAccount = shared.session ? shared.accounts.find((item) => item.id === shared.session?.accountId) : undefined;
   const account = sessionAccount && sessionAccount.status === "Actif" ? sessionAccount : null;
@@ -965,7 +1067,10 @@ useEffect(() => {
   }
 
   function logoutNow() {
-    if (account) setShared((current) => logoutAccount(current, account.email));
+    if (account) setShared((current) => addLog({ ...current, session: null }, account.email, "Déconnexion"));
+    void logoutFirebase().catch((error: unknown) => {
+      setStorageMessage(error instanceof Error ? error.message : "La déconnexion Firebase a échoué.");
+    });
     navigate("accueil");
   }
 

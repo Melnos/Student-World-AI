@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { APPLICANT_STATUSES, OFFER_KINDS, addLog, changePassword, makeId } from "./accounts";
+import { APPLICANT_STATUSES, OFFER_KINDS, addLog, makeId, passwordProblem } from "./accounts";
 import type { Account, ApplicantStatus, OfferKind, OfferStatus, OrgOffer, ReceivedApplication, Shared } from "./accounts";
+import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { Badge, Btn, Empty, Field, Heading, Modal, Notice, Stat, dateLabel } from "./ui";
@@ -13,15 +14,21 @@ const ORG_TYPES = ["Entreprise", "ONG", "Université ou établissement", "Associ
 export const offerTone = (s: OfferStatus) => (s === "Validée" ? "ok" : s === "En attente" ? "warn" : s === "Refusée" ? "bad" : "neutral");
 const appTone = (s: ApplicantStatus) => (s === "Retenue" ? "ok" : s === "Refusée" ? "bad" : s === "En examen" ? "warn" : "neutral");
 
-export function PasswordCard({ account, shared, update, notify }: Pick<SpaceProps, "account" | "shared" | "update" | "notify">) {
+export function PasswordCard({ notify }: Pick<SpaceProps, "notify">) {
   const [error, setError] = useState("");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError("");
     const form = e.currentTarget; const f = new FormData(form);
     if (String(f.get("next")) !== String(f.get("confirm"))) { setError("Les deux mots de passe ne correspondent pas."); return; }
-    const r = await changePassword(shared, account.id, String(f.get("current") ?? ""), String(f.get("next") ?? ""));
-    if (r.error) { setError(r.error); return; }
-    update(() => r.shared); notify("Mot de passe modifié."); form.reset();
+    const problem = passwordProblem(String(f.get("next") ?? ""));
+    if (problem) { setError(problem); return; }
+    try {
+      await updateCurrentPassword(String(f.get("current") ?? ""), String(f.get("next") ?? ""));
+      notify("Mot de passe modifié.");
+      form.reset();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Le mot de passe n’a pas pu être modifié.");
+    }
   }
   return (
     <section className="card"><p className="eyebrow">Sécurité</p><h2>Changer le mot de passe</h2>
@@ -215,7 +222,7 @@ export function OrgNotifications({ account, shared }: SpaceProps) {
 export function OrgSettings(props: SpaceProps) {
   return (<>
     <Heading eyebrow={EYEBROW} title="Paramètres" description="Sécurité et informations du compte." />
-    <div className="dashboard-grid"><PasswordCard account={props.account} shared={props.shared} update={props.update} notify={props.notify} />
+    <div className="dashboard-grid"><PasswordCard notify={props.notify} />
       <section className="card"><p className="eyebrow">Compte</p><h2>{props.account.email}</h2><p>Créé le {dateLabel(props.account.createdAt)}. Session ouverte sur cet appareil, fermée automatiquement après 12 heures.</p></section></div>
   </>);
 }

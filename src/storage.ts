@@ -2,6 +2,20 @@ import type { AppData } from "./types";
 
 const keyFor = (accountId: string) => `student-world-ai.data.v2.${accountId}`;
 
+export function migrateAppData(previousAccountId: string, accountId: string): string {
+  if (!previousAccountId || previousAccountId === accountId) return "";
+  try {
+    const previousKey = keyFor(previousAccountId);
+    if (window.localStorage.getItem(keyFor(accountId)) || !window.localStorage.getItem(previousKey)) return "";
+    const legacy = loadAppData(previousAccountId);
+    if (legacy.error) return legacy.error;
+    saveAppData(accountId, legacy.data);
+    return "";
+  } catch {
+    return "Les données locales de l’ancien compte n’ont pas pu être transférées.";
+  }
+}
+
 export const emptyAppData: AppData = {
   profile: null,
   opportunityProposals: [],

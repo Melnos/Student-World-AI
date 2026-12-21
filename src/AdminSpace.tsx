@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { addLog, createAdmin } from "./accounts";
+import { addLog, loadShared } from "./accounts";
 import type { Account, OrgVerification, Report, ReportStatus, Role, Shared } from "./accounts";
+import { provisionAdminAccount, updateAdminAccount } from "./firebaseAuth";
 import { PasswordCard } from "./OrgSpace";
 import type { SpaceProps } from "./OrgSpace";
 import type { VerifiedOpportunity } from "./types";
@@ -189,7 +190,7 @@ export function AdminLog({ shared }: SpaceProps) {
 export function AdminSettings(props: SpaceProps) {
   return (<>
     <Heading eyebrow={EYEBROW} title="Paramètres d’administration" description="Sécurité de ton compte et état de la plateforme." />
-    <div className="dashboard-grid"><PasswordCard account={props.account} shared={props.shared} update={props.update} notify={props.notify} />
+    <div className="dashboard-grid"><PasswordCard notify={props.notify} />
       <section className="card"><p className="eyebrow">Plateforme</p><h2>État actuel</h2>
         <p>Inscriptions : <Badge tone={props.shared.settings.registrationOpen ? "ok" : "bad"}>{props.shared.settings.registrationOpen ? "ouvertes" : "fermées"}</Badge></p>
         <p>Vérification des organisations : <Badge tone="neutral">{props.shared.settings.requireOrgVerification ? "obligatoire" : "désactivée"}</Badge></p>
@@ -197,26 +198,50 @@ export function AdminSettings(props: SpaceProps) {
   </>);
 }
 
-export function SuperAdmins({ account, shared, update, notify }: SpaceProps) {
+export function SuperAdmins({ shared, update, notify }: SpaceProps) {
   const [error, setError] = useState("");
   const admins = shared.accounts.filter((a) => a.role === "admin" || a.role === "superadmin");
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError("");
     const form = e.currentTarget; const f = new FormData(form);
-    const r = await createAdmin(shared, account, { name: String(f.get("name") ?? ""), email: String(f.get("email") ?? ""), password: String(f.get("password") ?? "") });
-    if (r.error) { setError(r.error); return; }
-    update(() => r.shared); notify("Administrateur créé."); form.reset();
+    try {
+      await provisionAdminAccount({
+        name: String(f.get("name") ?? "").trim(),
+        email: String(f.get("email") ?? "").trim(),
+        password: String(f.get("password") ?? ""),
+      });
+      const latest = await loadShared();
+      update(() => latest);
+      notify("Administrateur créé dans Firebase Authentication.");
+      form.reset();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Le compte administrateur n’a pas pu être créé.");
+    }
   }
-  function toggle(a: Account) {
-    const status = a.status === "Actif" ? "Suspendu" : "Actif";
-    update((s) => addLog({ ...s, accounts: s.accounts.map((x) => (x.id === a.id ? { ...x, status } : x)) }, account.email, `${status === "Suspendu" ? "Suspension" : "Réactivation"} de l’administrateur ${a.email}`));
+  async function toggle(a: Account) {
+    const action = a.status === "Actif" ? "suspend" : "restore";
+    try {
+      await updateAdminAccount(a.id, action);
+      const latest = await loadShared();
+      update(() => latest);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Le statut du compte n’a pas pu être modifié.");
+    }
   }
-  function remove(a: Account) {
+  async function remove(a: Account) {
     if (!window.confirm(`Retirer l’administrateur ${a.email} ?`)) return;
-    update((s) => addLog({ ...s, accounts: s.accounts.filter((x) => x.id !== a.id) }, account.email, `Administrateur supprimé : ${a.email}`));
+    try {
+      await updateAdminAccount(a.id, "remove");
+      const latest = await loadShared();
+      update(() => latest);
+      notify("Administrateur retiré.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "L’administrateur n’a pas pu être retiré.");
+    }
   }
   return (<>
     <Heading eyebrow="Student World AI · Super administration" title="Administrateurs" description="Seul le super administrateur peut créer ou retirer des administrateurs." />
+    {error && <p className="form-error" role="alert">{error}</p>}
     <section className="card"><h2>Créer un administrateur</h2><form className="form-stack" onSubmit={create}>
       <Field label="Nom"><input name="name" required maxLength={100} /></Field><Field label="Adresse e-mail"><input name="email" type="email" required /></Field>
       <Field label="Mot de passe temporaire"><input name="password" type="password" required minLength={8} autoComplete="new-password" /></Field>

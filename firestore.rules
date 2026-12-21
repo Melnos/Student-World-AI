@@ -1,30 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    match /file_blobs/{hash} {
+    match /{document=**} {
       allow read, write: if false;
-    }
-
-    match /documents/{docId} {
-      allow read: if request.auth != null && (resource.data.visibility == "public" || resource.data.ownerId == request.auth.uid);
-      allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
-      allow create, update: if false;
-    }
-
-    match /point_logs/{logId} {
-      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
-      allow write: if false;
-    }
-
-    match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create: if request.auth != null && request.auth.uid == uid
-        && !('role' in request.resource.data)
-        && !('points' in request.resource.data);
-      allow update: if request.auth != null && request.auth.uid == uid
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'points']);
-      allow delete: if false;
     }
   }
 }

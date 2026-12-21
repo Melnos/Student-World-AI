@@ -1,10 +1,22 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { type Shared, homePage, login, registerAccount, requestReset, resetPassword, verifyEmail, type Account } from "./accounts";
+import { addLog, type Role, type Shared, homePage, loadShared } from "./accounts";
 import { FAMILIES, SPECIALTIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { SocialButtons } from "./social";
 import { Btn, Field, Notice } from "./ui";
+import {
+  loginWithEmail,
+  loginWithProvider,
+  notifyAuthProfileReady,
+  provisionAccount,
+  refreshVerifiedUser,
+  requestPasswordReset,
+  registerWithEmail,
+  sendVerificationEmail,
+} from "./firebaseAuth";
+import { firebaseAuth } from "./firebase";
+import { migrateAppData } from "./storage";
 
 export type AuthView = "connexion" | "inscription" | "mot-de-passe-oublie" | "reinitialisation" | "verification-email";
 export type AuthCtx = { email: string; verifyCode?: string | undefined; resetCode?: string | undefined; info?: string | undefined };
@@ -30,13 +42,43 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
   async function onLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(""); setBusy(true);
     const f = new FormData(e.currentTarget);
-    const r = await login(shared, get(f, "email"), String(f.get("password") ?? ""));
-    setBusy(false);
-    if (r.needsVerification && r.account) { setCtx({ email: r.account.email, verifyCode: r.account.verifyCode }); onNavigate("verification-email"); return; }
-    if (r.error || !r.account) { setError(r.error ?? "Connexion impossible."); return; }
-    setCtx({ email: "" });
-    setShared(r.shared);
-    onNavigate(homePage(r.account.role));
+    try {
+      const user = await loginWithEmail(get(f, "email"), String(f.get("password") ?? ""));
+      if (!user.emailVerified) {
+        setCtx({ email: user.email ?? get(f, "email") });
+        onNavigate("verification-email");
+        return;
+      }
+      await provisionAccount("student", { name: user.displayName || user.email?.split("@")[0] || "Étudiant" });
+      let loaded = await loadShared();
+      let account = loaded.accounts.find((item) => item.id === user.uid || item.email === user.email);
+      if (!account) {
+        loaded = await loadShared();
+        account = loaded.accounts.find((item) => item.id === user.uid);
+      }
+      if (!account) throw new Error("Le profil de ce compte n’a pas été trouvé. Vérifie le déploiement des fonctions Firebase.");
+      const token = await user.getIdTokenResult(true);
+      const roleClaim = token.claims.role;
+      if (roleClaim !== "student" && roleClaim !== "organization" && roleClaim !== "admin" && roleClaim !== "superadmin") {
+        throw new Error("Le rôle sécurisé de ce compte n’est pas défini. Contacte le super administrateur.");
+      }
+      const role: Role = roleClaim;
+      const signedIn = { ...account, id: user.uid, email: user.email ?? account.email, emailVerified: true,
+        role };
+      const next = addLog({
+        ...loaded,
+        accounts: loaded.accounts.map((item) => item.id === account.id ? signedIn : item),
+        session: { accountId: user.uid, startedAt: Date.now() },
+      }, signedIn.email, "Connexion");
+      setCtx({ email: "" });
+      setShared(next);
+      notifyAuthProfileReady();
+      onNavigate(homePage(signedIn.role));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Connexion impossible. Vérifie tes identifiants.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onSignup(e: FormEvent<HTMLFormElement>) {
@@ -44,65 +86,117 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     const f = new FormData(e.currentTarget);
     const password = String(f.get("password") ?? "");
     if (password !== String(f.get("confirm") ?? "")) { setError("Les deux mots de passe ne correspondent pas."); return; }
-    setBusy(true);
-    let r;
-    if (signupType === "student") {
-      const field = get(f, "field");
-      if (!FAMILIES.includes(field)) { setBusy(false); setError("Choisis une filière dans la liste, ou « Autre »."); return; }
-      r = await registerAccount(shared, { type: "student", name: get(f, "name"), email: get(f, "email"), password, university: get(f, "university"), field, specialty: get(f, "specialty") });
-    } else {
-      r = await registerAccount(shared, { type: "organization", name: get(f, "name"), email: get(f, "email"), password, orgType: get(f, "orgType"), country: get(f, "country"), website: get(f, "website"), contact: get(f, "contact"), description: get(f, "description") });
+    const field = get(f, "field");
+    if (signupType === "student" && !FAMILIES.includes(field)) {
+      setError("Choisis une filière dans la liste, ou « Autre ».");
+      return;
     }
-    setBusy(false);
-    if (r.error || !r.account) { setError(r.error ?? "Inscription impossible."); return; }
-    setShared(r.shared);
-    setCtx({ email: r.account.email, verifyCode: r.account.verifyCode });
-    onNavigate("verification-email");
-  }
-
-  function onVerify(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setError("");
-    const f = new FormData(e.currentTarget);
-    const r = verifyEmail(shared, get(f, "email"), get(f, "code"));
-    if (r.error) { setError(r.error); return; }
-    setShared(r.shared);
-    setCtx({ email: get(f, "email"), info: "Adresse confirmée. Tu peux maintenant te connecter." });
-    onNavigate("connexion");
-  }
-
-  function resend() {
-    const account = shared.accounts.find((a) => a.email === ctx.email.trim().toLowerCase());
-    if (!account) return;
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    setShared({ ...shared, accounts: shared.accounts.map((a: Account) => (a.id === account.id ? { ...a, verifyCode: code } : a)) });
-    setCtx({ ...ctx, verifyCode: code });
-  }
-
-  function onForgot(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setError("");
-    const email = get(new FormData(e.currentTarget), "email");
-    const r = requestReset(shared, email);
-    setShared(r.shared);
-    setCtx({ email, resetCode: r.code, info: "Si ce compte existe, un code de réinitialisation a été généré." });
-    onNavigate("reinitialisation");
-  }
-
-  async function onReset(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setError("");
-    const f = new FormData(e.currentTarget);
-    if (String(f.get("password") ?? "") !== String(f.get("confirm") ?? "")) { setError("Les deux mots de passe ne correspondent pas."); return; }
     setBusy(true);
-    const r = await resetPassword(shared, get(f, "email"), get(f, "code"), String(f.get("password") ?? ""));
-    setBusy(false);
-    if (r.error) { setError(r.error); return; }
-    setShared(r.shared);
-    setCtx({ email: get(f, "email"), info: "Mot de passe modifié. Connecte-toi avec le nouveau." });
-    onNavigate("connexion");
+    try {
+      const name = get(f, "name");
+      const email = get(f, "email");
+      await registerWithEmail(email, password);
+      const profile = signupType === "student"
+        ? { name, university: get(f, "university"), field, specialty: get(f, "specialty") }
+        : { name, organization: name, orgType: get(f, "orgType"), country: get(f, "country"), website: get(f, "website"), contact: get(f, "contact"), description: get(f, "description") };
+      const provisioned = await provisionAccount(signupType, profile);
+      let migrationInfo = "";
+      if (signupType === "student" && provisioned.previousAccountId) {
+        migrationInfo = migrateAppData(provisioned.previousAccountId, firebaseAuth?.currentUser?.uid ?? "");
+      }
+      setShared(await loadShared());
+      notifyAuthProfileReady();
+      setCtx({ email, ...(migrationInfo ? { info: migrationInfo } : {}) });
+      onNavigate("verification-email");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Inscription impossible. Réessaie.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const onSocial = (provider: string) => setSocial(`La connexion avec ${provider} sera disponible dès que le service d’authentification sera connecté (voir le README). En attendant, utilise ton adresse e-mail.`);
+  async function onVerify() {
+    setError(""); setBusy(true);
+    try {
+      const user = firebaseAuth?.currentUser;
+      if (!user) throw new Error("Connecte-toi après avoir confirmé ton adresse e-mail.");
+      if (!(await refreshVerifiedUser(user))) throw new Error("L’adresse n’est pas encore confirmée. Ouvre le lien reçu par e-mail.");
+      const existing = shared.accounts.find((account) => account.id === user.uid || account.email === user.email);
+      if (!existing) throw new Error("Le profil du compte n’a pas été trouvé.");
+      await provisionAccount(existing.role === "organization" ? "organization" : "student", {});
+      const loaded = await loadShared();
+      const account = loaded.accounts.find((item) => item.id === user.uid);
+      if (!account) throw new Error("Le profil du compte n’a pas été trouvé après vérification.");
+      const next = addLog({ ...loaded, session: { accountId: user.uid, startedAt: Date.now() } }, account.email, "Adresse e-mail vérifiée");
+      setShared(next);
+      notifyAuthProfileReady();
+      setCtx({ email: "" });
+      onNavigate(homePage(account.role));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Vérification impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setError("");
+    try {
+      const user = firebaseAuth?.currentUser;
+      if (!user) throw new Error("Connecte-toi pour renvoyer le lien de confirmation.");
+      await sendVerificationEmail(user);
+      setCtx({ ...ctx, info: "Un nouveau lien de confirmation vient d’être envoyé." });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Impossible de renvoyer le lien.");
+    }
+  }
+
+  async function onForgot(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(""); setBusy(true);
+    const email = get(new FormData(e.currentTarget), "email");
+    try {
+      await requestPasswordReset(email);
+      setCtx({ email, info: "Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé." });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Impossible d’envoyer le lien de réinitialisation.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSocial(provider: string) {
+    if (provider !== "Google" && provider !== "GitHub") {
+      setSocial(`Le fournisseur ${provider} n’est pas encore configuré dans Firebase Authentication.`);
+      return;
+    }
+    setSocial("");
+    setBusy(true);
+    try {
+      const user = await loginWithProvider(provider);
+      if (!user.email) throw new Error("Le fournisseur n’a pas communiqué d’adresse e-mail.");
+      if (!user.emailVerified) {
+        setCtx({ email: user.email });
+        onNavigate("verification-email");
+        return;
+      }
+      const name = user.displayName || user.email.split("@")[0] || "Étudiant";
+      await provisionAccount(signupType, { name, ...(signupType === "organization" ? { organization: name } : {}) });
+      const loaded = await loadShared();
+      const account = loaded.accounts.find((item) => item.id === user.uid);
+      if (!account) throw new Error("Firebase n’a pas créé le profil du compte.");
+      const next = addLog({ ...loaded, session: { accountId: user.uid, startedAt: Date.now() } }, account.email, "Connexion sociale");
+      setShared(next);
+      notifyAuthProfileReady();
+      onNavigate(homePage(account.role));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : `Connexion ${provider} impossible.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const socialBlock = (verb: string) => (<>
-    <SocialButtons verb={verb} onPick={onSocial} />
+    <SocialButtons verb={verb} onPick={(provider) => { void onSocial(provider); }} />
     {social && <Notice kind="warning">{social}</Notice>}
     <p className="sep-line"><span>ou avec une adresse e-mail</span></p>
   </>);
@@ -180,16 +274,14 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
 
           {view === "verification-email" && (<>
             <p className="eyebrow">Vérification</p><h2>Confirme ton adresse e-mail</h2>
-            <p className="muted">Saisis le code à 6 chiffres de confirmation.</p>
-            // Supprimé : messages "Mode démonstration"
-
-            <form className="form-stack" onSubmit={onVerify}>
-              <Field label="Adresse e-mail"><input name="email" type="email" required defaultValue={ctx.email} /></Field>
-              <Field label="Code de confirmation"><input name="code" inputMode="numeric" required maxLength={6} /></Field>
-              {err}
-              <Btn type="submit">Confirmer</Btn>
-            </form>
-            <p className="auth-links"><button type="button" className="text-button" onClick={resend}>Renvoyer un code</button><button type="button" className="text-button" onClick={() => onNavigate("connexion")}>Retour à la connexion</button></p>
+            <p className="muted">Ouvre le lien de confirmation envoyé à {ctx.email || "ton adresse e-mail"}, puis reviens ici.</p>
+            {ctx.info && <Notice>{ctx.info}</Notice>}
+            {err}
+            <div className="form-stack">
+              <Btn type="button" onClick={() => { void onVerify(); }} disabled={busy}>{busy ? "Vérification…" : "J’ai confirmé mon adresse"}</Btn>
+              <Btn type="button" kind="secondary" onClick={() => { void resend(); }}>Renvoyer le lien</Btn>
+            </div>
+            <p className="auth-links"><button type="button" className="text-button" onClick={() => onNavigate("connexion")}>Retour à la connexion</button></p>
           </>)}
 
           {view === "mot-de-passe-oublie" && (<>
@@ -197,28 +289,22 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
             <p className="muted">Saisis l’adresse e-mail de ton compte.</p>
             <form className="form-stack" onSubmit={onForgot}>
               <Field label="Adresse e-mail"><input name="email" type="email" required /></Field>
-              <Btn type="submit">Envoyer le code</Btn>
+              <Btn type="submit" disabled={busy}>{busy ? "Envoi…" : "Envoyer le lien"}</Btn>
             </form>
+            {ctx.info && <Notice>{ctx.info}</Notice>}
             <p className="auth-links"><button type="button" className="text-button" onClick={() => onNavigate("connexion")}>Retour à la connexion</button></p>
           </>)}
 
           {view === "reinitialisation" && (<>
             <p className="eyebrow">Réinitialisation</p><h2>Choisis un nouveau mot de passe</h2>
             {info}
-            {ctx.resetCode && <div className="demo-code"><strong>Mode démonstration</strong><span>Aucun e-mail n’est envoyé. Ton code : <b>{ctx.resetCode}</b></span></div>}
-            <form className="form-stack" onSubmit={onReset}>
-              <Field label="Adresse e-mail"><input name="email" type="email" required defaultValue={ctx.email} /></Field>
-              <Field label="Code reçu"><input name="code" inputMode="numeric" required maxLength={6} /></Field>
-              <Field label="Nouveau mot de passe"><input name="password" type="password" autoComplete="new-password" required minLength={8} /></Field>
-              <Field label="Confirmer le mot de passe"><input name="confirm" type="password" autoComplete="new-password" required minLength={8} /></Field>
-              {err}
-              <Btn type="submit" disabled={busy}>Modifier le mot de passe</Btn>
-            </form>
+            <p className="muted">Le lien Firebase reçu par e-mail permet de choisir ton nouveau mot de passe. Après confirmation, retourne à la connexion.</p>
+            <p className="auth-links"><button type="button" className="text-button" onClick={() => onNavigate("connexion")}>Retour à la connexion</button></p>
           </>)}
 
           <div className="local-data-note">
             <span aria-hidden="true">◉</span>
-            <span>Version locale de démonstration : les comptes restent sur cet appareil. La vraie sécurité (rôles, sessions, e-mails) sera assurée par le service de comptes côté serveur.</span>
+            <span>Authentification Firebase : mot de passe et liens de confirmation gérés par Firebase Authentication.</span>
           </div>
         </div>
       </section>

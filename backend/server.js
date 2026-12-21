@@ -5,12 +5,20 @@ const multer = require("multer");
 const admin = require("firebase-admin");
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
+const {
+  ApiError,
+  defaultSharedState,
+  prepareSharedChanges,
+  publicSharedState,
+  sameValue,
+  withoutLegacyCredentials
+} = require("./sharedState");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -38,11 +46,45 @@ const db = adminInitialized ? admin.firestore() : null;
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const supabaseBucket = process.env.SUPABASE_BUCKET || "document";
+const supabaseBucket = process.env.SUPABASE_BUCKET || "library";
 
 const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: false }
 }) : null;
+const openAIBaseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+const openAIModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const sharedStateRef = db ? db.collection("sharedData").doc("state") : null;
+
+function requireDatabase(res) {
+  if (!db || !adminInitialized) {
+    res.status(503).json({ error: "Firebase Admin ou Firestore n’est pas configuré sur le backend." });
+    return false;
+  }
+  return true;
+}
+
+async function requireActiveUser(req, res, next) {
+  if (!requireDatabase(res)) return;
+  try {
+    const userSnapshot = await db.collection("users").doc(req.user.uid).get();
+    if (!userSnapshot.exists || userSnapshot.data().status !== "Actif") {
+      return res.status(403).json({ error: "Ce compte est suspendu ou n’est plus actif." });
+    }
+    req.userRecord = userSnapshot.data();
+    return next();
+  } catch (error) {
+    console.error("Failed to validate account status:", error);
+    return res.status(500).json({ error: "Impossible de vérifier le statut du compte." });
+  }
+}
+
+function requestIdentity(req) {
+  return {
+    uid: req.user.uid,
+    email: req.user.email || "",
+    role: req.user.role || req.userRecord?.role || ""
+  };
+}
 
 async function verifyFirebaseToken(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -69,31 +111,228 @@ app.get("/health", (req, res) => {
   res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
-app.get('/api/data', async (req, res) => {
-  try {
-    if (!db) return res.status(500).json({ error: "Firebase Admin not configured on backend" });
-    const snap = await db.collection("sharedData").doc("state").get();
-    if (!snap.exists) {
-      const defaultShared = { accounts: [], threads: [], projects: [], logs: [], applications: [] };
-      await db.collection("sharedData").doc("state").set(defaultShared);
-      return res.json(defaultShared);
+app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
+  if (!requireDatabase(res)) return;
+  const requestedRole = req.body?.role;
+  const identity = requestIdentity(req);
+  const email = String(identity.email || "").trim().toLowerCase();
+  const profileInput = req.body?.profile;
+  if (requestedRole !== "student" && requestedRole !== "organization") {
+    return res.status(400).json({ error: "Type de compte invalide." });
+  }
+  if (!email) return res.status(400).json({ error: "Le compte Firebase ne possède pas d’adresse e-mail." });
+  if (!profileInput || typeof profileInput !== "object" || Array.isArray(profileInput)) {
+    return res.status(400).json({ error: "Profil invalide." });
+  }
+  const profile = {};
+  for (const field of ["name", "university", "field", "specialty", "organization", "orgType", "country", "website", "contact", "description"]) {
+    const value = profileInput[field];
+    if (value !== undefined) {
+      if (typeof value !== "string" || value.length > 600) return res.status(400).json({ error: `Champ de profil invalide : ${field}.` });
+      profile[field] = value.trim();
     }
-    res.json(snap.data());
-  } catch (err) {
-    console.error("Erreur /api/data GET :", err);
-    res.status(500).json({ error: err.message || "Internal server error" });
+  }
+
+  const uid = req.user.uid;
+  const userRef = db.collection("users").doc(uid);
+  let assignedRole;
+  let previousAccountId = "";
+  try {
+    const existingUser = await userRef.get();
+    if (existingUser.exists && existingUser.data().status !== "Actif") return res.status(403).json({ error: "Ce compte est suspendu." });
+
+    await db.runTransaction(async (transaction) => {
+      const [userSnapshot, sharedSnapshot] = await Promise.all([
+        transaction.get(userRef),
+        transaction.get(sharedStateRef)
+      ]);
+      const shared = sharedSnapshot.exists ? { ...defaultSharedState(), ...sharedSnapshot.data() } : defaultSharedState();
+      const existingAccount = shared.accounts.find((account) => account.id === uid || String(account.email).toLowerCase() === email);
+      const configuredSuperAdminEmail = String(process.env.SUPERADMIN_EMAIL || "").trim().toLowerCase();
+      const canBootstrapSuperAdmin = async (role) => {
+        if (!configuredSuperAdminEmail || email !== configuredSuperAdminEmail || role === "superadmin") return false;
+        const superAdmins = await transaction.get(db.collection("users").where("role", "==", "superadmin").limit(1));
+        return superAdmins.empty;
+      };
+
+      if (userSnapshot.exists) {
+        assignedRole = userSnapshot.data().role;
+        if (!["student", "organization", "admin", "superadmin"].includes(assignedRole)) {
+          throw new ApiError(403, "Le rôle de ce compte n’est pas valide.");
+        }
+        if (await canBootstrapSuperAdmin(assignedRole)) assignedRole = "superadmin";
+        transaction.set(userRef, {
+          ...profile, email, role: assignedRole,
+          emailVerified: Boolean(req.user.email_verified),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      } else {
+        if (!shared.settings.registrationOpen) throw new ApiError(403, "Les inscriptions sont momentanément fermées.");
+        assignedRole = (existingAccount?.role === "student" || existingAccount?.role === "organization")
+          ? existingAccount.role : requestedRole;
+        if (await canBootstrapSuperAdmin(assignedRole)) assignedRole = "superadmin";
+        transaction.create(userRef, {
+          uid, email, ...profile, role: assignedRole, status: "Actif",
+          emailVerified: Boolean(req.user.email_verified),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      }
+
+      const oldAccount = existingAccount || {};
+      const oldId = oldAccount.id;
+      previousAccountId = oldId && oldId !== uid ? oldId : "";
+      const accountName = profile.name || oldAccount.name || email.split("@")[0];
+      const account = {
+        ...withoutLegacyCredentials(oldAccount),
+        id: uid, email, name: accountName, role: assignedRole,
+        status: oldAccount.status || "Actif",
+        emailVerified: Boolean(req.user.email_verified),
+        createdAt: oldAccount.createdAt || new Date().toISOString()
+      };
+      if (assignedRole === "student") {
+        account.student = { university: profile.university || "", field: profile.field || "", specialty: profile.specialty || "" };
+      } else if (assignedRole === "organization") {
+        account.org = {
+          type: profile.orgType || "", country: profile.country || "", website: profile.website || "",
+          contact: profile.contact || "", description: profile.description || "",
+          verification: oldAccount.org?.verification || (shared.settings.requireOrgVerification ? "En attente" : "Vérifiée")
+        };
+      }
+      const replaceId = (id) => id === oldId || id === email ? uid : id;
+      const accounts = shared.accounts.filter((item) => item.email !== email && item.id !== uid).map(withoutLegacyCredentials);
+      accounts.push(account);
+      const threads = shared.threads.map((thread) => {
+        const reads = { ...(thread.reads || {}) };
+        if (oldId && oldId !== uid && reads[oldId] !== undefined) {
+          reads[uid] = reads[oldId];
+          delete reads[oldId];
+        }
+        return {
+          ...thread,
+          memberIds: (thread.memberIds || []).map(replaceId),
+          createdBy: replaceId(thread.createdBy),
+          messages: (thread.messages || []).map((message) => ({ ...message, authorId: replaceId(message.authorId) })),
+          reads
+        };
+      });
+      transaction.set(sharedStateRef, {
+        ...shared,
+        accounts,
+        library: shared.library.map((item) => ({ ...item, depositorId: replaceId(item.depositorId) })),
+        offers: shared.offers.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        received: shared.received.map((item) => ({ ...item, ownerId: replaceId(item.ownerId), applicantId: replaceId(item.applicantId) })),
+        projects: shared.projects.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        posts: shared.posts.map((item) => ({
+          ...item, authorId: replaceId(item.authorId),
+          helpers: (item.helpers || []).map((helper) => ({ ...helper, id: replaceId(helper.id) }))
+        })),
+        proposals: shared.proposals.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        verified: shared.verified.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        threads, session: null, revision: Number(shared.revision || 0) + 1,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    });
+
+    const userRecord = await admin.auth().getUser(uid);
+    await admin.auth().setCustomUserClaims(uid, { ...(userRecord.customClaims || {}), role: assignedRole });
+    return res.json({ role: assignedRole, previousAccountId });
+  } catch (error) {
+    if (error instanceof ApiError) return res.status(error.status).json({ error: error.message });
+    console.error("Account provisioning failed:", error);
+    return res.status(500).json({ error: "Le profil du compte n’a pas pu être créé." });
   }
 });
 
-app.post('/api/data', async (req, res) => {
+app.get("/api/data/shared", verifyFirebaseToken, requireActiveUser, async (req, res) => {
   try {
-    if (!db) return res.status(500).json({ error: "Firebase Admin not configured on backend" });
-    await db.collection("sharedData").doc("state").set(req.body, { merge: true });
-    res.json({ ok: true });
-  } catch (err) {
-    console.error("Erreur /api/data POST :", err);
-    res.status(500).json({ error: err.message || "Internal server error" });
+    const result = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(sharedStateRef);
+      const stored = snapshot.exists ? snapshot.data() : {};
+      const { revision: storedRevision, updatedAt, ...state } = stored;
+      const accounts = (state.accounts || []).map(withoutLegacyCredentials);
+      const canonical = { ...defaultSharedState(), ...state, accounts, session: null };
+      const revision = Number(storedRevision || 0);
+      if (snapshot.exists && !sameValue(state.accounts || [], accounts)) {
+        transaction.set(sharedStateRef, {
+          ...canonical, revision: revision + 1,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        return { data: publicSharedState(canonical, requestIdentity(req)), revision: revision + 1 };
+      }
+      void updatedAt;
+      return { data: publicSharedState(canonical, requestIdentity(req)), revision };
+    });
+    return res.json(result);
+  } catch (error) {
+    console.error("Shared data load failed:", error);
+    return res.status(500).json({ error: "Les données partagées n’ont pas pu être chargées." });
   }
+});
+
+app.post("/api/data/shared", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  const incoming = req.body?.data;
+  const revision = Number(req.body?.revision);
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming) || !Number.isInteger(revision) || revision < 0) {
+    return res.status(400).json({ error: "Les données ou leur révision sont invalides." });
+  }
+  try {
+    const changes = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(sharedStateRef);
+      const previous = snapshot.exists ? { ...defaultSharedState(), ...snapshot.data() } : defaultSharedState();
+      const currentRevision = Number(previous.revision || 0);
+      if (revision !== currentRevision) throw new ApiError(409, "Les données ont changé depuis leur chargement. Recharge la page avant de réessayer.");
+      const identity = requestIdentity(req);
+      const prepared = prepareSharedChanges(previous, incoming, identity);
+      if (JSON.stringify(prepared).length > 850000) throw new ApiError(413, "Les données partagées dépassent la limite autorisée.");
+
+      const nextAccounts = new Map(prepared.accounts.map((account) => [account.id, account]));
+      const accountChanges = previous.accounts.filter((account) => {
+        const next = nextAccounts.get(account.id);
+        return !next || next.status !== account.status;
+      });
+      const userSnapshots = await Promise.all(accountChanges.map((account) => transaction.get(db.collection("users").doc(account.id))));
+      accountChanges.forEach((account, index) => {
+        const ref = db.collection("users").doc(account.id);
+        const next = nextAccounts.get(account.id);
+        if (!next) {
+          if (userSnapshots[index].exists) transaction.delete(ref);
+        } else {
+          if (!userSnapshots[index].exists) throw new ApiError(412, `Le compte Firebase ${account.email} n’a pas été trouvé.`);
+          transaction.set(ref, { status: next.status, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        }
+      });
+      const nextRevision = currentRevision + 1;
+      transaction.set(sharedStateRef, {
+        ...prepared, session: null, revision: nextRevision,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      return {
+        revision: nextRevision,
+        removed: accountChanges.filter((account) => !nextAccounts.has(account.id)).map((account) => account.id),
+        statusChanges: accountChanges.filter((account) => nextAccounts.has(account.id))
+          .map((account) => ({ uid: account.id, status: nextAccounts.get(account.id).status }))
+      };
+    });
+
+    await Promise.all(changes.statusChanges.map(async ({ uid, status }) => {
+      await admin.auth().updateUser(uid, { disabled: status !== "Actif" });
+      if (status !== "Actif") await admin.auth().revokeRefreshTokens(uid);
+    }));
+    await Promise.all(changes.removed.map(async (uid) => {
+      try { await admin.auth().deleteUser(uid); }
+      catch (error) { if (error.code !== "auth/user-not-found") throw error; }
+    }));
+    return res.json({ revision: changes.revision });
+  } catch (error) {
+    if (error instanceof ApiError) return res.status(error.status).json({ error: error.message });
+    console.error("Shared data save failed:", error);
+    return res.status(500).json({ error: "Les données partagées n’ont pas pu être enregistrées." });
+  }
+});
+
+app.all("/api/data", (req, res) => {
+  res.status(410).json({ error: "This endpoint has been retired. Use the authenticated Firebase application." });
 });
 
 
@@ -256,59 +495,202 @@ app.delete("/api/documents/:docId", verifyFirebaseToken, async (req, res) => {
 });
 
 
-app.post("/api/ai/chat", verifyFirebaseToken, async (req, res) => {
+app.post("/api/admin/accounts", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (req.user.role !== "superadmin") return res.status(403).json({ error: "Seul le super administrateur peut créer des comptes administrateurs." });
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = req.body?.password;
+  if (!name || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return res.status(400).json({ error: "Le nom ou l’adresse e-mail est invalide." });
+  }
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    return res.status(400).json({ error: "Le mot de passe temporaire doit contenir au moins 8 caractères." });
+  }
+  let user;
   try {
-    const { prompt, messages, module, context } = req.body || {};
-    const apiKey = process.env.FREELLM_API_KEY;
-
-    if (!apiKey) {
-      return res.status(500).json({ error: "FreeLLM API key not configured on backend" });
-    }
-
-    const payloadMessages = messages || [
-      { role: "system", content: `You are Student World AI assistant. Module: ${module || 'general'}, Context: ${context || 'none'}` },
-      { role: "user", content: prompt || "Bonjour" }
-    ];
-
-    const models = ["gemini-2.5-flash", "grok-2-latest"];
-    let reply = "";
-    let modelUsed = "";
-
-    for (const model of models) {
-      try {
-        const response = await fetch("https://api.freellm.example.com/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({ model, messages: payloadMessages })
-        });
-
-        if (!response.ok) {
-          throw new Error(`Model ${model} returned status ${response.status}`);
-        }
-
-        const data = await response.json();
-        reply = data.choices?.[0]?.message?.content || data.reply || "";
-        if (reply) {
-          modelUsed = model;
-          break;
-        }
-      } catch (err) {
-        console.warn(`Model ${model} failed, trying fallback...`, err);
+    user = await admin.auth().createUser({ email, password, displayName: name, emailVerified: true });
+    await admin.auth().setCustomUserClaims(user.uid, { role: "admin" });
+    await db.runTransaction(async (transaction) => {
+      const userRef = db.collection("users").doc(user.uid);
+      const [userSnapshot, sharedSnapshot] = await Promise.all([
+        transaction.get(userRef),
+        transaction.get(sharedStateRef)
+      ]);
+      if (userSnapshot.exists) throw new ApiError(409, "Un compte existe déjà avec cette adresse.");
+      const shared = sharedSnapshot.exists ? { ...defaultSharedState(), ...sharedSnapshot.data() } : defaultSharedState();
+      if (shared.accounts.some((account) => String(account.email).toLowerCase() === email)) {
+        throw new ApiError(409, "Un compte existe déjà avec cette adresse.");
       }
+      const now = new Date().toISOString();
+      transaction.create(userRef, {
+        uid: user.uid, email, name, role: "admin", status: "Actif", emailVerified: true,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      transaction.set(sharedStateRef, {
+        ...shared,
+        accounts: [...shared.accounts, { id: user.uid, email, name, role: "admin", status: "Actif", emailVerified: true, createdAt: now }],
+        session: null,
+        revision: Number(shared.revision || 0) + 1,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    return res.json({ ok: true });
+  } catch (error) {
+    if (user) {
+      await admin.auth().deleteUser(user.uid).catch((cleanupError) => console.error("Admin account rollback failed:", cleanupError));
     }
+    if (error instanceof ApiError) return res.status(error.status).json({ error: error.message });
+    if (error.code === "auth/email-already-exists") return res.status(409).json({ error: "Un compte Firebase existe déjà avec cette adresse." });
+    console.error("Admin account creation failed:", error);
+    return res.status(500).json({ error: "Le compte administrateur n’a pas pu être créé." });
+  }
+});
 
-    if (!reply) {
-      modelUsed = "fallback-simulation";
-      reply = `Réponse de l'Assistant IA (Mode secours) : J'ai bien reçu votre question "${prompt || ''}". Je suis prêt à vous accompagner dans vos études et résumés.`;
+app.post("/api/admin/accounts/:uid", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (req.user.role !== "superadmin") return res.status(403).json({ error: "Seul le super administrateur peut gérer les administrateurs." });
+  const { uid } = req.params;
+  const action = req.body?.action;
+  if (!uid || uid === req.user.uid || !["suspend", "restore", "remove"].includes(action)) {
+    return res.status(400).json({ error: "L’action ou le compte ciblé est invalide." });
+  }
+  const userRef = db.collection("users").doc(uid);
+  try {
+    const userSnapshot = await userRef.get();
+    if (!userSnapshot.exists || userSnapshot.data().role !== "admin") {
+      return res.status(404).json({ error: "Ce compte administrateur n’existe plus." });
     }
+    if (action === "remove") {
+      await admin.auth().deleteUser(uid);
+      await db.runTransaction(async (transaction) => {
+        const stateSnapshot = await transaction.get(sharedStateRef);
+        const state = stateSnapshot.exists ? { ...defaultSharedState(), ...stateSnapshot.data() } : defaultSharedState();
+        transaction.delete(userRef);
+        transaction.set(sharedStateRef, {
+          ...state,
+          accounts: state.accounts.filter((account) => account.id !== uid),
+          session: null,
+          revision: Number(state.revision || 0) + 1,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      });
+      return res.json({ ok: true });
+    }
+    const status = action === "suspend" ? "Suspendu" : "Actif";
+    await admin.auth().updateUser(uid, { disabled: action === "suspend" });
+    if (action === "suspend") await admin.auth().revokeRefreshTokens(uid);
+    await db.runTransaction(async (transaction) => {
+      const stateSnapshot = await transaction.get(sharedStateRef);
+      const state = stateSnapshot.exists ? { ...defaultSharedState(), ...stateSnapshot.data() } : defaultSharedState();
+      transaction.set(userRef, { status, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      transaction.set(sharedStateRef, {
+        ...state,
+        accounts: state.accounts.map((account) => account.id === uid ? { ...account, status } : account),
+        session: null,
+        revision: Number(state.revision || 0) + 1,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error("Admin account update failed:", error);
+    return res.status(500).json({ error: "La gestion du compte administrateur a échoué." });
+  }
+});
 
-    return res.json({ modelUsed, reply });
-  } catch (err) {
-    console.error("AI chat error:", err);
-    return res.status(500).json({ error: err.message || "Internal server error" });
+app.post("/api/library/upload-url", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
+  const { documentId, fileName, contentType, fileSize } = req.body || {};
+  if (typeof documentId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(documentId) ||
+      typeof fileName !== "string" || fileName.length > 255 ||
+      typeof contentType !== "string" || contentType.length > 150 ||
+      !Number.isInteger(fileSize) || fileSize < 1 || fileSize > 30 * 1024 * 1024) {
+    return res.status(400).json({ error: "Les informations du fichier sont invalides (30 Mo maximum)." });
+  }
+  try {
+    const path = `library/${req.user.uid}/${documentId}`;
+    const { data, error } = await supabase.storage.from(supabaseBucket).createSignedUploadUrl(path, { upsert: false });
+    if (error) throw error;
+    return res.json({ path, token: data.token });
+  } catch (error) {
+    console.error("Supabase upload URL creation failed:", error);
+    return res.status(500).json({ error: "L’autorisation de dépôt n’a pas pu être créée." });
+  }
+});
+
+app.get("/api/library/:documentId/download-url", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
+  try {
+    const snapshot = await sharedStateRef.get();
+    const item = (snapshot.exists ? snapshot.data().library || [] : []).find((entry) => entry.id === req.params.documentId);
+    if (!item) return res.status(404).json({ error: "Document introuvable dans la bibliothèque." });
+    const path = `library/${item.depositorId}/${item.id}`;
+    const { data, error } = await supabase.storage.from(supabaseBucket).createSignedUrl(path, 60);
+    if (error) throw error;
+    return res.json({ url: data.signedUrl });
+  } catch (error) {
+    console.error("Supabase download URL creation failed:", error);
+    return res.status(500).json({ error: "Le lien de téléchargement n’a pas pu être créé." });
+  }
+});
+
+app.post("/api/library/:documentId/delete", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
+  try {
+    const snapshot = await sharedStateRef.get();
+    const item = (snapshot.exists ? snapshot.data().library || [] : []).find((entry) => entry.id === req.params.documentId);
+    if (!item) return res.status(404).json({ error: "Document introuvable dans la bibliothèque." });
+    if (item.depositorId !== req.user.uid && !["admin", "superadmin"].includes(req.user.role)) {
+      return res.status(403).json({ error: "Tu ne peux pas supprimer ce document." });
+    }
+    const { error } = await supabase.storage.from(supabaseBucket).remove([`library/${item.depositorId}/${item.id}`]);
+    if (error) throw error;
+    return res.json({ ok: true });
+  } catch (error) {
+    console.error("Supabase file deletion failed:", error);
+    return res.status(500).json({ error: "Le fichier n’a pas pu être supprimé." });
+  }
+});
+
+app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  const messages = req.body?.messages;
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length > 20 ||
+      !messages.every((message) => message && ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string" && message.content.trim().length > 0 && message.content.length <= 4000)) {
+    return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
+  }
+  if (!process.env.OPENAI_API_KEY) {
+    return res.status(503).json({ error: "Le secret OPENAI_API_KEY n’est pas configuré sur le backend Render." });
+  }
+  let baseUrl;
+  try {
+    baseUrl = new URL(openAIBaseUrl);
+  } catch {
+    return res.status(503).json({ error: "OPENAI_BASE_URL doit être une URL valide." });
+  }
+  if (baseUrl.protocol !== "https:" && baseUrl.hostname !== "localhost") {
+    return res.status(503).json({ error: "OPENAI_BASE_URL doit utiliser HTTPS." });
+  }
+  try {
+    const response = await fetch(`${baseUrl.toString().replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      body: JSON.stringify({ model: openAIModel, messages }),
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!response.ok) {
+      console.error("OpenAI-compatible API returned status:", response.status);
+      return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
+    }
+    const result = await response.json();
+    const reply = result.choices?.[0]?.message?.content;
+    if (typeof reply !== "string" || !reply.trim()) {
+      return res.status(502).json({ error: "Le fournisseur IA n’a pas renvoyé de réponse exploitable." });
+    }
+    return res.json({ modelUsed: openAIModel, reply: reply.trim() });
+  } catch (error) {
+    console.error("OpenAI-compatible API request failed:", error);
+    return res.status(502).json({ error: "Le fournisseur IA est injoignable. Réessaie plus tard." });
   }
 });
 

@@ -1,4 +1,5 @@
 import type { OpportunityProposal, PageId, VerifiedOpportunity } from "./types";
+import { backendRequest } from "./backendApi";
 
 export type Role = "student" | "organization" | "admin" | "superadmin";
 export type AccountStatus = "Actif" | "Suspendu";
@@ -23,8 +24,8 @@ export type Account = {
   name: string;
   role: Role;
   status: AccountStatus;
-  salt: string;
-  hash: string;
+  salt?: string | undefined;
+  hash?: string | undefined;
   createdAt: string;
   emailVerified: boolean;
   verifyCode?: string | undefined;
@@ -101,35 +102,64 @@ export function makeId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+let sharedRevision = 0;
+let sharedSaveQueue: Promise<void> = Promise.resolve();
+
 export async function loadShared(): Promise<Shared> {
-  try {
-    const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/data`);
-    if (!response.ok) return emptyShared;
-    return await response.json();
-  } catch {
-    return emptyShared;
-  }
+  const result = await backendRequest<{ data: Shared; revision: number }>("/api/data/shared");
+  sharedRevision = result.revision;
+  return { ...emptyShared, ...result.data, session: null };
 }
-export async function saveShared(shared: Shared): Promise<void> {
-  try {
-    await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/data`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(shared)
+
+export function watchShared(callback: (shared: Shared) => void, onError: (error: Error) => void): () => void {
+  let active = true;
+  let loading = false;
+  const refresh = async () => {
+    if (!active || loading) return;
+    loading = true;
+    try {
+      callback(await loadShared());
+    } catch (error) {
+      if (active) onError(error instanceof Error ? error : new Error("La synchronisation des données a échoué."));
+    } finally {
+      loading = false;
+    }
+  };
+  const interval = window.setInterval(() => { void refresh(); }, 15000);
+  window.addEventListener("focus", refresh);
+  return () => {
+    active = false;
+    window.clearInterval(interval);
+    window.removeEventListener("focus", refresh);
+  };
+}
+
+export function saveShared(shared: Shared): Promise<void> {
+  const safeShared: Shared = {
+    ...shared,
+    session: null,
+    accounts: shared.accounts.map((account) => {
+      const { salt, hash, verifyCode, resetCode, ...publicAccount } = account;
+      void salt; void hash; void verifyCode; void resetCode;
+      return publicAccount;
+    }),
+  };
+  const save = async () => {
+    const result = await backendRequest<{ revision: number }>("/api/data/shared", {
+      data: safeShared,
+      revision: sharedRevision,
     });
-  } catch {
-    // stockage distant échoué, on ignore
-  }
+    sharedRevision = result.revision;
+  };
+  const queued = sharedSaveQueue.then(save);
+  sharedSaveQueue = queued.catch(() => undefined);
+  return queued;
 }
 
 export function addLog(shared: Shared, actor: string, action: string): Shared {
   const entry: LogEntry = { id: makeId(), at: new Date().toISOString(), actor, action };
   return { ...shared, log: [entry, ...shared.log].slice(0, 500) };
 }
-
-// L'adresse du super administrateur se définit à la compilation (variable VITE_SUPERADMIN_EMAIL).
-// En mode local ce n'est PAS une sécurité : en production, le rôle doit être attribué et vérifié côté serveur.
-const SUPERADMIN_EMAIL = String(import.meta.env?.VITE_SUPERADMIN_EMAIL ?? "").trim().toLowerCase();
 
 export function homePage(role: Role): PageId {
   if (role === "superadmin" || role === "admin") return "administration";
@@ -155,116 +185,6 @@ export function passwordProblem(password: string): string | null {
   if (password.length < 8) return "Le mot de passe doit contenir au moins 8 caractères.";
   if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return "Le mot de passe doit contenir des lettres et des chiffres.";
   return null;
-}
-
-function newCode(): string { return String(Math.floor(100000 + Math.random() * 900000)); }
-function newSalt(): string { return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); }
-
-export async function hashPassword(password: string, salt: string): Promise<string> {
-  const text = `${salt}:${password}`;
-  if (globalThis.crypto?.subtle) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return `fnv-${(h >>> 0).toString(16)}`;
-}
-
-export type SignupInput =
-  | { type: "student"; name: string; email: string; password: string; university: string; field: string; specialty: string }
-  | { type: "organization"; name: string; email: string; password: string; orgType: string; country: string; website: string; contact: string; description: string };
-
-type Result = { shared: Shared; account?: Account; error?: string };
-
-export async function registerAccount(shared: Shared, input: SignupInput): Promise<Result> {
-  const email = input.email.trim().toLowerCase();
-  if (!shared.settings.registrationOpen) return { shared, error: "Les inscriptions sont momentanément fermées." };
-  if (!/^\S+@\S+\.\S+$/.test(email)) return { shared, error: "Saisis une adresse e-mail valide." };
-  if (shared.accounts.some((a) => a.email === email)) return { shared, error: "Un compte existe déjà avec cette adresse." };
-  const problem = passwordProblem(input.password);
-  if (problem) return { shared, error: problem };
-  const superExists = shared.accounts.some((a) => a.role === "superadmin");
-  // Le rôle n'est jamais choisi par l'utilisateur : seul le type étudiant/organisation est proposé.
-  const role: Role = SUPERADMIN_EMAIL && email === SUPERADMIN_EMAIL && !superExists ? "superadmin" : input.type === "student" ? "student" : "organization";
-  const salt = newSalt();
-  const account: Account = {
-    id: makeId(), email, name: input.name.trim(), role, status: "Actif", salt, hash: await hashPassword(input.password, salt),
-    createdAt: new Date().toISOString(), emailVerified: false, verifyCode: newCode(),
-  };
-  if (input.type === "student") {
-    account.student = { university: input.university.trim(), field: input.field, specialty: input.specialty.trim() };
-  } else {
-    account.org = { type: input.orgType, country: input.country, website: input.website.trim(), contact: input.contact.trim(), description: input.description.trim(), verification: shared.settings.requireOrgVerification ? "En attente" : "Vérifiée" };
-  }
-  const next = addLog({ ...shared, accounts: [...shared.accounts, account] }, account.email, `Inscription (${role})`);
-  return { shared: next, account };
-}
-
-export function verifyEmail(shared: Shared, emailRaw: string, code: string): Result {
-  const email = emailRaw.trim().toLowerCase();
-  const account = shared.accounts.find((a) => a.email === email);
-  if (!account || account.verifyCode !== code.trim()) return { shared, error: "Code invalide." };
-  const updated = { ...account, emailVerified: true, verifyCode: undefined };
-  return { shared: addLog({ ...shared, accounts: shared.accounts.map((a) => (a.id === account.id ? updated : a)) }, email, "Adresse e-mail vérifiée"), account: updated };
-}
-
-export async function login(shared: Shared, emailRaw: string, password: string): Promise<Result & { needsVerification?: boolean }> {
-  const email = emailRaw.trim().toLowerCase();
-  const account = shared.accounts.find((a) => a.email === email);
-  const bad = { shared, error: "Adresse e-mail ou mot de passe incorrect." };
-  if (!account) return bad;
-  if ((await hashPassword(password, account.salt)) !== account.hash) return bad;
-  if (account.status === "Suspendu") return { shared, error: "Ce compte est suspendu. Contacte l’équipe de la plateforme." };
-  if (!account.emailVerified) return { shared, account, needsVerification: true, error: "Vérifie d’abord ton adresse e-mail." };
-  return { shared: addLog({ ...shared, session: { accountId: account.id, startedAt: Date.now() } }, email, "Connexion"), account };
-}
-
-export function logout(shared: Shared, actor: string): Shared {
-  return addLog({ ...shared, session: null }, actor, "Déconnexion");
-}
-
-export function requestReset(shared: Shared, emailRaw: string): { shared: Shared; code?: string } {
-  const email = emailRaw.trim().toLowerCase();
-  const account = shared.accounts.find((a) => a.email === email);
-  if (!account) return { shared };
-  const code = newCode();
-  return { shared: addLog({ ...shared, accounts: shared.accounts.map((a) => (a.id === account.id ? { ...a, resetCode: code } : a)) }, email, "Demande de réinitialisation du mot de passe"), code };
-}
-
-export async function resetPassword(shared: Shared, emailRaw: string, code: string, password: string): Promise<Result> {
-  const email = emailRaw.trim().toLowerCase();
-  const account = shared.accounts.find((a) => a.email === email);
-  if (!account || !account.resetCode || account.resetCode !== code.trim()) return { shared, error: "Code invalide ou expiré." };
-  const problem = passwordProblem(password);
-  if (problem) return { shared, error: problem };
-  const salt = newSalt();
-  const updated: Account = { ...account, salt, hash: await hashPassword(password, salt), resetCode: undefined };
-  return { shared: addLog({ ...shared, accounts: shared.accounts.map((a) => (a.id === account.id ? updated : a)) }, email, "Mot de passe réinitialisé"), account: updated };
-}
-
-export async function changePassword(shared: Shared, accountId: string, current: string, password: string): Promise<Result> {
-  const account = shared.accounts.find((a) => a.id === accountId);
-  if (!account) return { shared, error: "Compte introuvable." };
-  if ((await hashPassword(current, account.salt)) !== account.hash) return { shared, error: "Le mot de passe actuel est incorrect." };
-  const problem = passwordProblem(password);
-  if (problem) return { shared, error: problem };
-  const salt = newSalt();
-  const updated: Account = { ...account, salt, hash: await hashPassword(password, salt) };
-  return { shared: addLog({ ...shared, accounts: shared.accounts.map((a) => (a.id === accountId ? updated : a)) }, account.email, "Mot de passe modifié"), account: updated };
-}
-
-// Seul un super administrateur peut créer un administrateur.
-export async function createAdmin(shared: Shared, actor: Account, input: { name: string; email: string; password: string }): Promise<Result> {
-  if (actor.role !== "superadmin") return { shared, error: "Action réservée au super administrateur." };
-  const email = input.email.trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(email)) return { shared, error: "Saisis une adresse e-mail valide." };
-  if (shared.accounts.some((a) => a.email === email)) return { shared, error: "Un compte existe déjà avec cette adresse." };
-  const problem = passwordProblem(input.password);
-  if (problem) return { shared, error: problem };
-  const salt = newSalt();
-  const account: Account = { id: makeId(), email, name: input.name.trim(), role: "admin", status: "Actif", salt, hash: await hashPassword(input.password, salt), createdAt: new Date().toISOString(), emailVerified: true };
-  return { shared: addLog({ ...shared, accounts: [...shared.accounts, account] }, actor.email, `Création de l’administrateur ${email}`), account };
 }
 
 // ——— Chat : conversation directe entre deux personnes ———

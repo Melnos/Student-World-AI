@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { addLog, makeId } from "./accounts";
 import type { Category, LibraryItem } from "./accounts";
-import { getBlob, hasBlob, putBlob, removeBlob, saveBlob, sizeLabel } from "./blobs";
+import { backendRequest } from "./backendApi";
+import { supabase, supabaseBucket } from "./supabaseStorage";
+import { getBlob, removeBlob, saveBlob, sizeLabel } from "./blobs";
 import { FAMILIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
 import { Btn, Empty, Field, Heading, Modal, Notice, Sym, dateLabel } from "./ui";
@@ -38,27 +40,63 @@ export function iconForName(name: string): string {
 
 const MAX_FILE = 30 * 1024 * 1024;
 
+async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase Storage n’est pas configuré.");
+  const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
+    documentId,
+    fileName,
+    contentType: file.type || "application/octet-stream",
+    fileSize: file.size,
+  });
+  const { error } = await supabase.storage.from(supabaseBucket).uploadToSignedUrl(
+    signed.path,
+    signed.token,
+    file,
+    { contentType: file.type || "application/octet-stream", upsert: false },
+  );
+  if (error) throw new Error(`Supabase n’a pas pu enregistrer le fichier : ${error.message}`);
+}
+
+async function downloadLibraryFile(documentId: string): Promise<Blob> {
+  const { url } = await backendRequest<{ url: string }>(
+    `/api/library/${encodeURIComponent(documentId)}/download-url`,
+  );
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Le téléchargement Supabase a échoué (HTTP ${response.status}).`);
+  return response.blob();
+}
+
+async function deleteLibraryFile(documentId: string): Promise<void> {
+  await backendRequest<{ ok: true }>(`/api/library/${encodeURIComponent(documentId)}/delete`, {});
+}
+
 export default function LibraryHub({ account, shared, update, notify }: SpaceProps) {
   const [openId, setOpenId] = useState("");
   const [query, setQuery] = useState("");
   const [deposit, setDeposit] = useState(false);
   const [newCat, setNewCat] = useState(false);
   const [catName, setCatName] = useState("");
-  const [local, setLocal] = useState<Record<string, boolean>>({});
   const categories = [...BUILTIN_CATEGORIES, ...shared.categories];
   const current = categories.find((c) => c.id === openId) ?? null;
   const items = shared.library.filter((i) => (!current || i.categoryId === current.id) && norm(`${i.title} ${i.author} ${i.subject} ${i.depositorName}`).includes(norm(query)))
     .sort((a, b) => b.depositedAt.localeCompare(a.depositedAt));
 
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      const found: Record<string, boolean> = {};
-      for (const i of shared.library) found[i.id] = await hasBlob(`lib:${i.id}`);
-      if (alive) setLocal(found);
-    })();
-    return () => { alive = false; };
-  }, [shared.library]);
+    let active = true;
+    void (async () => {
+      for (const item of shared.library) {
+        if (item.depositorId !== account.id) continue;
+        const legacyFile = await getBlob(`lib:${item.id}`);
+        if (!legacyFile) continue;
+        await uploadLibraryFile(item.id, legacyFile, item.fileName);
+        await removeBlob(`lib:${item.id}`);
+        if (active) notify(`Le fichier « ${item.fileName} » a été transféré vers le stockage partagé.`);
+      }
+    })().catch((error: unknown) => {
+      if (active) notify(error instanceof Error ? error.message : "Le transfert d’un ancien document a échoué.");
+    });
+    return () => { active = false; };
+  }, [account.id, shared.library]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -71,7 +109,10 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       id: makeId(), title: v("title"), categoryId: v("category"), author: v("author") || "Auteur inconnu", depositorId: account.id, depositorName: account.name,
       depositedAt: new Date().toISOString(), description: v("description"), subject: v("subject"), year: v("year"), language: v("language"), fileName: file.name, fileSize: file.size,
     };
-    try { await putBlob(`lib:${item.id}`, file); } catch { notify("Le navigateur n’a pas pu enregistrer le fichier."); return; }
+    try { await uploadLibraryFile(item.id, file, file.name); } catch (error) {
+      notify(error instanceof Error ? error.message : "Supabase Storage n’a pas pu enregistrer le fichier.");
+      return;
+    }
     update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
     setDeposit(false); notify("Document déposé. Merci !");
   }
@@ -84,19 +125,30 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
     setNewCat(false); setCatName(""); notify(`Catégorie « ${name} » créée.`);
   }
   async function download(i: LibraryItem) {
-    const blob = await getBlob(`lib:${i.id}`);
-    if (blob) saveBlob(i.fileName, blob);
+    try {
+      const blob = await downloadLibraryFile(i.id);
+      saveBlob(i.fileName, blob);
+    } catch (error) {
+      const localFile = await getBlob(`lib:${i.id}`);
+      if (localFile) saveBlob(i.fileName, localFile);
+      else notify(error instanceof Error ? error.message : "Le téléchargement a échoué.");
+    }
   }
   async function remove(i: LibraryItem) {
     if (!window.confirm(`Supprimer « ${i.title} » ?`)) return;
-    await removeBlob(`lib:${i.id}`);
+    try {
+      await deleteLibraryFile(i.id);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Le fichier n’a pas pu être supprimé.");
+      return;
+    }
     update((s) => ({ ...s, library: s.library.filter((x) => x.id !== i.id) }));
   }
 
   return (<>
     <Heading eyebrow="Student World AI · Bibliothèque" title={current ? current.name : "Bibliothèque"} description={current ? "Tout ce que les étudiants ont déposé dans cette catégorie." : "Les cours, livres et ressources déposés par toute la communauté."}
       action={<div className="heading-actions">{current && <Btn kind="quiet" onClick={() => { setOpenId(""); setQuery(""); }}>← Catégories</Btn>}<Btn onClick={() => setDeposit(true)}>Déposer un document</Btn></div>} />
-    <Notice>Dans cette version locale, le fichier reste sur l’appareil de la personne qui le dépose. Avec le stockage serveur, chacun pourra le télécharger.</Notice>
+    <Notice>Les documents déposés sont stockés dans Supabase Storage et accessibles aux comptes connectés.</Notice>
     {!current && (<>
       <div className="category-grid">
         {categories.map((c, i) => (
@@ -121,7 +173,7 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
             <p className="muted">{[i.subject, i.year && `Année ${i.year}`, i.language, sizeLabel(i.fileSize)].filter(Boolean).join(" · ")}</p>
             {i.description && <p>{i.description}</p>}</div>
           <div className="record-actions">
-            {local[i.id] ? <Btn kind="secondary" onClick={() => download(i)}>Télécharger</Btn> : <small className="muted">Fichier sur un autre appareil</small>}
+            <Btn kind="secondary" onClick={() => { void download(i); }}>Télécharger</Btn>
             {i.depositorId === account.id && <Btn kind="quiet" onClick={() => remove(i)}>Supprimer</Btn>}
           </div>
         </article>))}</div> : <section className="card"><Empty icon={current.icon} title="Rien ici pour l’instant" text="Sois le premier à déposer un document dans cette catégorie." action={<Btn onClick={() => setDeposit(true)}>Déposer un document</Btn>} /></section>}

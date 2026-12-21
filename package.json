@@ -10,6 +10,7 @@
     "photos": "node scripts/download-photos.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "firebase": "^11.10.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
