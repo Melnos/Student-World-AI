@@ -4,7 +4,7 @@ import { addLog, type Role, type Shared, homePage, loadShared } from "./accounts
 import { FAMILIES, SPECIALTIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { SocialButtons } from "./social";
-import { Btn, Field, Notice } from "./ui";
+import { Btn, Field, Notice, Sym } from "./ui";
 import {
   loginWithEmail,
   loginWithProvider,
@@ -207,7 +207,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     <main className="welcome-screen">
       <section className="welcome-art" aria-label="Student World AI">
         <a className="brand brand-light" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}>
-          <span className="brand-mark"><span aria-hidden="true">✳</span></span><span>Student World AI</span>
+          <span className="brand-mark"><Sym>auto_awesome</Sym></span><span>Student World AI</span>
         </a>
         <div className="welcome-copy">
           <p className="eyebrow eyebrow-light">Étudier · entreprendre · s’entraider</p>
@@ -303,7 +303,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
           </>)}
 
           <div className="local-data-note">
-            <span aria-hidden="true">◉</span>
+            <Sym>info</Sym>
             <span>Authentification Firebase : mot de passe et liens de confirmation gérés par Firebase Authentication.</span>
           </div>
         </div>

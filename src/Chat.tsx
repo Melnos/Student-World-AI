@@ -104,7 +104,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
           const last = t.messages.at(-1); const unread = t.messages.some((m) => m.authorId !== account.id && m.at > (t.reads[account.id] ?? ""));
           return <button type="button" key={t.id} className={`chat-item ${t.id === openId ? "on" : ""}`} onClick={() => setOpenId(t.id)}>
             <span className="avatar" style={{ width: 38, height: 38 }}>{t.kind === "group" ? <Sym>groups</Sym> : titleOf(t).slice(0, 1).toUpperCase()}</span>
-            <span className="chat-item-text"><strong>{titleOf(t)}</strong><small>{last ? last.text || (last.attachment ? `📎 ${last.attachment.name}` : "") : "Nouvelle conversation"}</small></span>{unread && <i className="dot" aria-label="Non lu" />}</button>;
+            <span className="chat-item-text"><strong>{titleOf(t)}</strong><small>{last ? last.text || (last.attachment ? <><Sym>attach_file</Sym> {last.attachment.name}</> : "") : "Nouvelle conversation"}</small></span>{unread && <i className="dot" aria-label="Non lu" />}</button>;
         }) : <p className="muted small">Aucune conversation. Cherche une personne pour écrire.</p>}
       </aside>
       <section className="chat-pane">

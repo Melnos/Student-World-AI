@@ -42,7 +42,7 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
   return (
     <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
       <aside className="sidebar">
-        <a className="brand" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}><span className="brand-mark"><span aria-hidden="true">✳</span></span><span>Student World AI</span></a>
+        <a className="brand" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}><span className="brand-mark"><Sym>auto_awesome</Sym></span><span>Student World AI</span></a>
         <div className="sidebar-caption">{caption}</div>
         <nav className="main-nav" aria-label="Navigation principale">
           {groups.map((g) => (
@@ -60,12 +60,12 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
         <div className="sidebar-profile">
           <Avatar name={account.name} photo={account.photo} />
           <span className="sidebar-profile-text"><strong>{account.name}</strong><small>{account.email}</small></span>
-          <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLogout}>↪</button>
+          <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLogout}><Sym>logout</Sym></button>
         </div>
       </aside>
       <div className="app-main">
         <header className="app-topbar">
-          <div className="mobile-brand"><span className="brand-mark"><span aria-hidden="true">✳</span></span><strong>Student World AI</strong></div>
+          <div className="mobile-brand"><span className="brand-mark"><Sym>auto_awesome</Sym></span><strong>Student World AI</strong></div>
           <span className="topbar-context">{title}</span>
           <PeopleSearch me={account} shared={shared} update={update} onNavigate={onNavigate} />
           <div className="topbar-user">

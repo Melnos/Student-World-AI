@@ -445,7 +445,7 @@ function Dashboard({
         title={
           <div className="professional-greeting">
             Bonjour {profile.name.split(" ")[0]} 
-            <span className="greeting-symbol" aria-hidden="true">✳</span>
+            <span className="greeting-symbol" aria-hidden="true"><Sym>auto_awesome</Sym></span>
           </div>
         }
         description="Voici où tu en es. Chaque petit pas compte."
@@ -460,7 +460,7 @@ function Dashboard({
         <button className="banner-button" type="button" onClick={() => onNavigate("opportunites")}>
           Explorer les opportunités <span aria-hidden="true">→</span>
         </button>
-        <span className="banner-sun" aria-hidden="true">✳</span>
+        <span className="banner-sun" aria-hidden="true"><Sym>wb_sunny</Sym></span>
       </section>
       <section className="stats-grid" aria-label="Résumé de ton activité">
         <StatCard label="Mes candidatures" value={data.applications.length} icon="▤" detail="dossiers suivis" />
@@ -493,7 +493,7 @@ function Dashboard({
           <h2>Un bon réseau commence par une question.</h2>
           <p>Besoin d’un conseil pour préparer un dossier ou trouver une ressource ? La communauté peut t’aider.</p>
           <ActionButton kind="secondary" onClick={() => onNavigate("communaute")}>Voir l’entraide <span aria-hidden="true">→</span></ActionButton>
-          <div className="momentum-art" aria-hidden="true"><span>+</span><span>✦</span><span>○</span></div>
+          <div className="momentum-art" aria-hidden="true"><Sym>add</Sym><Sym>auto_awesome</Sym><Sym>circle</Sym></div>
         </section>
       </div>
     </>
@@ -563,7 +563,7 @@ function OpportunitiesPage({
           <span className="count-chip">{data.verifiedOpportunities.length} offre{data.verifiedOpportunities.length === 1 ? "" : "s"} vérifiée{data.verifiedOpportunities.length === 1 ? "" : "s"}</span>
         </div>
         <label className="search-field">
-          <Icon>⌕</Icon>
+          <Icon>search</Icon>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher par nom, pays ou domaine…" aria-label="Rechercher une opportunité" />
         </label>
         <div className="filter-row" role="group" aria-label="Type d’opportunité">{["Tous", "Bourse", "Stage", "Emploi", "Formation", "Concours", "Programme", "Appel à candidatures"].map((k) => <button key={k} type="button" className={`chip-button ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>{k}</button>)}</div>

@@ -395,7 +395,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           <div className="lp-st-body">
             <div className="lp-st-line" aria-hidden="true"><i className="lp-st-fill" /></div>
             {stepsContent.map((s, i) => (
-              <article className="lp-step" key={s.title}><span className="lp-stnum">0{i + 1}</span>
+              <article className="lp-step" key={s.icon}><span className="lp-stnum">0{i + 1}</span>
                 <div className="lp-st-glass"><span className="lp-ico"><Glyph name={s.icon} /></span><h3>{s.title}</h3><p>{s.text}</p></div></article>
             ))}
           </div>
@@ -408,7 +408,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           <div className="lp-prof-head"><p className="eyebrow">{t("lp_profiles", language)}</p><h2>{t("lp_three_experiences", language)}</h2></div>
           <div className="lp-flips">
             {profiles.map((pf) => (
-              <div className="lp-flip" key={pf.label}>
+              <div className="lp-flip" key={pf.icon}>
                 <div className="lp-flip-in">
                   <div className="lp-face lp-back"><Glyph name={pf.icon} /></div>
                   <div className="lp-face lp-front">

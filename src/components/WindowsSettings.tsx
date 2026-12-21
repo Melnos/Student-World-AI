@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Sym } from "../ui";
 
 type SettingsSection =
   | "compte"
@@ -39,12 +40,12 @@ export function WindowsSettings({
   };
 
   const navItems: { id: SettingsSection; label: string; icon: string }[] = [
-    { id: "compte", label: "Compte & Profil", icon: "👤" },
-    { id: "apparence", label: "Apparence & Animations", icon: "✨" },
-    { id: "notifications", label: "Notifications & Entraide", icon: "🔔" },
-    { id: "confidentialite", label: "Confidentialité & Sécurité", icon: "🔒" },
-    { id: "stockage", label: "Stockage & Compression", icon: "🗜️" },
-    { id: "aide", label: "Points & Avantages", icon: "⭐" },
+    { id: "compte", label: "Compte & Profil", icon: "person" },
+    { id: "apparence", label: "Apparence & Animations", icon: "auto_awesome" },
+    { id: "notifications", label: "Notifications & Entraide", icon: "notifications" },
+    { id: "confidentialite", label: "Confidentialité & Sécurité", icon: "lock" },
+    { id: "stockage", label: "Stockage & Compression", icon: "compress" },
+    { id: "aide", label: "Points & Avantages", icon: "workspace_premium" },
   ];
 
   return (
@@ -70,7 +71,7 @@ export function WindowsSettings({
             className={`win-nav-item ${section === item.id ? "active" : ""}`}
             onClick={() => setSection(item.id)}
           >
-            <span>{item.icon}</span>
+            <span><Sym>{item.icon}</Sym></span>
             <span>{item.label}</span>
           </button>
         ))}

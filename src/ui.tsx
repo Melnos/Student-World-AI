@@ -1,25 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-const mobileStickers: Record<string, string> = {
-  auto_awesome: "✨", public: "🌍", dashboard: "📊", space_dashboard: "📊", work_outline: "💼", assignment: "📋",
-  calendar_month: "📅", auto_stories: "📚", edit_note: "📝", smart_toy: "🤖", translate: "🌐",
-  volunteer_activism: "🤝", chat: "💬", military_tech: "🏆", notifications: "🔔", settings: "⚙️",
-  logout: "🚪", groups: "👥", search: "🔎", verified: "✅", event: "🗓️", local_library: "📖",
-  school: "🎓", business_center: "💼", workspace_premium: "🏅", folder: "📁", info: "ℹ️",
-  lock: "🔒", campaign: "📣", business: "🏢", move_to_inbox: "📥", bar_chart: "📊",
-  history: "🕘", group: "👥", fact_check: "✅", flag: "🚩", person: "👤", palette: "🎨",
-  upload_file: "📤", build: "🛠️", admin_panel_settings: "🛡️", assignment_turned_in: "✅",
-  emoji_events: "🏆", record_voice_over: "🎙️", rocket_launch: "🚀",
-  assignment_ind: "📋", diversity_3: "🤝", account_circle: "👤",
-  attach_file: "📎",
-};
-
 export function Sym({ children }: { children: string }) {
-  return <span className="glyph material-symbols-outlined icon-mark" aria-hidden="true">
-    <span className="icon-desktop">{children}</span>
-    <span className="icon-mobile">{mobileStickers[children] ?? "✦"}</span>
-  </span>;
+  return <span className="glyph material-symbols-outlined icon-mark" aria-hidden="true">{children}</span>;
 }
 export function Heading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="page-description">{description}</p></div>{action}</div>;
