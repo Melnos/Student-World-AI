@@ -164,6 +164,7 @@ export type AssistantMessage = {
   role: "student" | "system";
   text: string;
   sentAt: string;
+  attachments?: { name: string; content: string }[];
 };
 
 export type AppData = {

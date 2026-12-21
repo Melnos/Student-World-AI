@@ -70,7 +70,8 @@ export type HelpPost = {
   id: string; authorId: string; authorName: string; authorField: string; title: string; detail: string;
   audience: string[]; projectId?: string | undefined; createdAt: string; helpers: { id: string; name: string; at: string }[]; closed: boolean;
 };
-export type ChatMessage = { id: string; authorId: string; text: string; at: string };
+export type ChatAttachment = { id: string; name: string; contentType: string; size: number; expiresAt: string };
+export type ChatMessage = { id: string; authorId: string; text: string; at: string; attachment?: ChatAttachment };
 export type Thread = { id: string; kind: "direct" | "group"; name: string; memberIds: string[]; createdBy: string; createdAt: string; messages: ChatMessage[]; reads: Record<string, string> };
 
 export type Shared = {

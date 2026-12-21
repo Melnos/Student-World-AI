@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Session } from "./auth";
 import type { PageId } from "./types";
 import type { Environment } from "./routes";
+import { Sym } from "./ui";
 
 export type NavGroup = { title: string; items: { id: PageId; label: string; icon: string }[] };
 
@@ -44,7 +45,7 @@ export const adminNav: NavGroup[] = [
 const labels: Record<Environment, string> = { public: "", auth: "", student: "Espace étudiant", organization: "Espace organisation", admin: "Administration" };
 
 export function Glyph({ name }: { name: string }) {
-  return <span className="glyph material-symbols-outlined" aria-hidden="true">{name}</span>;
+  return <Sym>{name}</Sym>;
 }
 
 /** Layout commun des trois environnements connectés ; chacun a sa navigation et sa classe visuelle. */

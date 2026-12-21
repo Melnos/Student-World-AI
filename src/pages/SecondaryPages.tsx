@@ -10,6 +10,7 @@ import type {
   StudyGroup,
   VerifiedOpportunity,
 } from "../types";
+import { Sym } from "../ui";
 
 type UpdateData = (update: (current: AppData) => AppData) => void;
 type Notify = (message: string) => void;
@@ -26,7 +27,7 @@ function dateLabel(value: string): string {
 }
 
 function Symbol({ children }: { children: string }) {
-  return <span className="glyph material-symbols-outlined" aria-hidden="true">{children}</span>;
+  return <Sym>{children}</Sym>;
 }
 
 function Heading({ title, description, action }: { title: string; description: string; action?: ReactNode }) {

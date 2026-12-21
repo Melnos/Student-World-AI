@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import photoUrls from "./photo-list.json";
 import type { PageId } from "./types";
+import { Sym } from "./ui";
+import { useLanguage } from "./LanguageContext";
+import { t } from "./i18n";
 
 const photoFiles = import.meta.glob<string>("./assets/landing/*.{webp,jpg,jpeg,png}", { eager: true, query: "?url", import: "default" });
 const localPhotos = Object.values(photoFiles);
@@ -25,25 +28,22 @@ function shuffle<T>(list: T[]): T[] {
 
 
 type Chapter = { id: string; icon: string; short: string; label: string; title: string; text: string; page: PageId };
-const CHAPTERS: Chapter[] = [
-  { id: "opportunites", icon: "work_outline", short: "Opportunités", label: "01 · Opportunités vérifiées", title: "Des offres reliées à leurs sources officielles.", text: "Bourses, stages et formations : chaque offre vérifiée renvoie vers son organisateur.", page: "opportunites" },
-  { id: "candidatures", icon: "calendar_month", short: "Candidatures", label: "02 · Candidatures suivies", title: "Tes dossiers, leurs étapes, les dates à ne pas manquer.", text: "Suis chaque candidature, de la préparation jusqu’à la réponse.", page: "suivi-candidatures" },
-  { id: "bibliotheque", icon: "local_library", short: "Bibliothèque", label: "03 · Bibliothèque étudiante", title: "Tes ressources de cours au même endroit.", text: "Range tes cours, tes fiches et tes résumés, et retrouve-les en un instant.", page: "bibliotheque" },
-  { id: "communaute", icon: "groups", short: "Communauté", label: "04 · Communauté et entraide", title: "Des groupes d’étude et des étudiants qui partagent.", text: "Pose une question, aide les autres, partage tes conseils.", page: "communaute" },
+const chapterContent = (language: "en" | "fr"): Chapter[] => [
+  { id: "opportunites", icon: "work_outline", short: t("lp_chapter_opportunities", language), label: `01 · ${t("lp_chapter_opportunities", language)}`, title: t("lp_official_offers", language), text: t("lp_official_offers_text", language), page: "opportunites" },
+  { id: "candidatures", icon: "calendar_month", short: t("applications", language), label: `02 · ${t("lp_chapter_applications", language)}`, title: t("lp_applications_title", language), text: t("lp_applications_text", language), page: "suivi-candidatures" },
+  { id: "bibliotheque", icon: "local_library", short: t("lp_chapter_library", language), label: `03 · ${t("lp_chapter_library", language)}`, title: t("lp_library_title", language), text: t("lp_library_text", language), page: "bibliotheque" },
+  { id: "communaute", icon: "groups", short: t("community", language), label: `04 · ${t("lp_chapter_community", language)}`, title: t("lp_community_title", language), text: t("lp_community_text", language), page: "communaute" },
 ];
-const TITLE = "Ton campus numérique pour réussir tes études et saisir chaque opportunité.";
-const STATEMENT = "Un campus pour tous les domaines : étudier, entreprendre et s’entraider, sans courir après l’information.".split(" ");
-const EMPH = /étudier|entreprendre|s’entraider/;
-const KEYWORDS = ["Étudier", "Chercher", "Partager", "Collaborer", "Progresser", "Réussir", "S’entraider", "Oser"];
-const STEPS = [
-  { icon: "person_add", title: "Crée ton compte", text: "Étudiant ou organisation : choisis ton espace et confirme ton adresse e-mail." },
-  { icon: "travel_explore", title: "Trouve et suis", text: "Parcours les opportunités, garde les bonnes et suis chaque candidature jusqu’à la réponse." },
-  { icon: "diversity_3", title: "Avance ensemble", text: "Range tes ressources, pose tes questions et rejoins des groupes d’étude." },
+const keywordKeys = ["lp_keyword_study", "lp_keyword_search", "lp_keyword_share", "lp_keyword_collaborate", "lp_keyword_progress", "lp_keyword_succeed", "lp_keyword_help", "lp_keyword_dare"];
+const stepContent = (language: "en" | "fr") => [
+  { icon: "person_add", title: t("lp_step_account", language), text: t("lp_step_account_text", language) },
+  { icon: "travel_explore", title: t("lp_step_track", language), text: t("lp_step_track_text", language) },
+  { icon: "diversity_3", title: t("lp_step_together", language), text: t("lp_step_together_text", language) },
 ];
-const PROFILES = [
-  { icon: "school", label: "Étudiant", title: "L’utilisateur principal", items: ["Opportunités, bourses, stages et concours", "Suivi des candidatures et calendrier", "Bibliothèque et espace de travail", "Assistant IA et groupes d’étude", "Progression et notifications"], cta: "Créer mon compte étudiant", page: "inscription" as PageId },
-  { icon: "domain", label: "Organisation", title: "Un espace indépendant", items: ["Profil de l’organisation", "Publication de bourses, stages, emplois, formations et concours", "Candidatures reçues et profils des candidats", "Statistiques de tes offres"], cta: "Espace organisation", page: "inscription" as PageId },
-  { icon: "verified_user", label: "Administration", title: "Une plateforme fiable", items: ["Validation des offres", "Gestion des utilisateurs et des organisations", "Modération et signalements", "Rapports et journal d’activité"], cta: "", page: "connexion" as PageId },
+const profileContent = (language: "en" | "fr") => [
+  { icon: "school", label: t("lp_student", language), title: t("lp_student_title", language), items: [1, 2, 3, 4, 5].map((i) => t(`lp_student_item_${i}`, language)), cta: t("lp_student_cta", language), page: "inscription" as PageId },
+  { icon: "domain", label: t("lp_organization", language), title: t("lp_organization_title", language), items: [1, 2, 3, 4].map((i) => t(`lp_organization_item_${i}`, language)), cta: t("lp_organization_cta", language), page: "inscription" as PageId },
+  { icon: "verified_user", label: t("lp_administration", language), title: t("lp_administration_title", language), items: [1, 2, 3, 4].map((i) => t(`lp_administration_item_${i}`, language)), cta: "", page: "connexion" as PageId },
 ];
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -52,7 +52,7 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 function Glyph({ name }: { name: string }) {
-  return <span className="glyph material-symbols-outlined" aria-hidden="true">{name}</span>;
+  return <Sym>{name}</Sym>;
 }
 function Photo({ src, className, onFail }: { src: string | undefined; className: string; onFail: (s: string) => void }) {
   if (!src) return null;
@@ -67,43 +67,59 @@ function Item({ icon, title, sub, k }: { icon: string; title: string; sub: strin
   );
 }
 
-function CardFace({ id }: { id: string }) {
+function CardFace({ id, language }: { id: string; language: "en" | "fr" }) {
   if (id === "opportunites") {
     return (<>
-      <div className="lp-pills"><span>Bourse</span><span>Stage</span><span>Formation</span><span>Concours</span></div>
-      <Item k={0} icon="school" title="Bourses d’études" sub="Conditions, pays et date limite" />
-      <Item k={1} icon="business_center" title="Stages" sub="Organisation et lien de candidature" />
-      <Item k={2} icon="workspace_premium" title="Formations" sub="Pour monter en compétences" />
-      <div className="lp-src"><Glyph name="verified" />Source officielle vérifiée</div>
+      <div className="lp-pills">{["lp_scholarships", "lp_internships", "lp_training", "lp_competitions"].map((key) => <span key={key}>{t(key, language)}</span>)}</div>
+      <Item k={0} icon="school" title={t("lp_scholarships_title", language)} sub={t("lp_scholarships_sub", language)} />
+      <Item k={1} icon="business_center" title={t("lp_internships_title", language)} sub={t("lp_internships_sub", language)} />
+      <Item k={2} icon="workspace_premium" title={t("lp_training_title", language)} sub={t("lp_training_sub", language)} />
+      <div className="lp-src"><Glyph name="verified" />{t("lp_verified_source", language)}</div>
     </>);
   }
   if (id === "candidatures") {
     return (<>
       <div className="lp-steps">
-        {[["À préparer", "Liste tes pièces"], ["En cours", "Avance à ton rythme"], ["Envoyée", "Attends la réponse"], ["Acceptée", "Bravo !"]].map(([t, d], i) => (
-          <div key={t} className={i < 3 ? "done" : ""} style={{ ["--k" as string]: i }}><i /><span><b>{t}</b><small>{d}</small></span></div>
+        {([
+          ["lp_to_prepare", "lp_documents"],
+          ["lp_in_progress", "lp_at_your_pace"],
+          ["lp_sent", "lp_await_reply"],
+          ["lp_accepted", "lp_well_done"],
+        ] as const).map(([title, detail], i) => (
+          <div key={title} className={i < 3 ? "done" : ""} style={{ ["--k" as string]: i }}><i /><span><b>{t(title, language)}</b><small>{t(detail, language)}</small></span></div>
         ))}
       </div>
       <div className="lp-cal" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} className={[3, 8, 11].includes(i) ? "hot" : ""} style={{ ["--k" as string]: i }} />)}</div>
-      <div className="lp-src"><Glyph name="event" />Dates à ne pas manquer</div>
+      <div className="lp-src"><Glyph name="event" />{t("lp_dates", language)}</div>
     </>);
   }
   if (id === "bibliotheque") {
     return (<>
-      <div className="lp-search"><Glyph name="search" />Rechercher une ressource…</div>
-      <div className="lp-tiles">{[["Cours", "Tes supports"], ["Livres", "Références"], ["Résumés", "Faits maison"], ["Fiches", "Révisions rapides"]].map(([t, d], i) => <div key={t} style={{ ["--k" as string]: i }}><Glyph name="folder" /><b>{t}</b><small>{d}</small></div>)}</div>
+      <div className="lp-search"><Glyph name="search" />{t("lp_search_resource", language)}</div>
+      <div className="lp-tiles">{([
+        ["lp_courses", "lp_supports"],
+        ["lp_books", "lp_references"],
+        ["lp_summaries", "lp_homemade"],
+        ["lp_study_sheets", "lp_quick_review"],
+      ] as const).map(([title, detail], i) => <div key={title} style={{ ["--k" as string]: i }}><Glyph name="folder" /><b>{t(title, language)}</b><small>{t(detail, language)}</small></div>)}</div>
     </>);
   }
   return (<>
-    <div className="lp-bubble" style={{ ["--k" as string]: 0 }}>Quelqu’un peut m’expliquer ce chapitre ?</div>
-    <div className="lp-bubble me" style={{ ["--k" as string]: 1 }}>Oui, je t’envoie ma fiche.</div>
-    <div className="lp-bubble" style={{ ["--k" as string]: 2 }}>Merci, ça m’aide beaucoup !</div>
-    <div className="lp-avatars"><i /><i /><i /><span>Groupe d’étude</span><em>Je peux aider</em></div>
+    <div className="lp-bubble" style={{ ["--k" as string]: 0 }}>{t("lp_chat_question", language)}</div>
+    <div className="lp-bubble me" style={{ ["--k" as string]: 1 }}>{t("lp_chat_reply", language)}</div>
+    <div className="lp-bubble" style={{ ["--k" as string]: 2 }}>{t("lp_chat_thanks", language)}</div>
+    <div className="lp-avatars"><i /><i /><i /><span>{t("lp_study_group", language)}</span><em>{t("lp_can_help", language)}</em></div>
   </>);
 }
 
 export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageId, contextId?: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
+  const { language, setLanguage } = useLanguage();
+  const title = t("lp_title", language);
+  const statement = t("lp_statement", language).split(" ");
+  const chapters = chapterContent(language);
+  const stepsContent = stepContent(language);
+  const profiles = profileContent(language);
   const [order] = useState(() => {
     const base = shuffle(POOL);
     const k = (nextVisit() * 5) % Math.max(1, base.length);
@@ -277,19 +293,23 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
     <div className="lp" ref={root}>
       <div className="lp-curtain" aria-hidden="true"><span className="brand-mark"><Glyph name="auto_awesome" /></span><strong>Student World AI</strong></div>
       <div className="lp-top" aria-hidden="true" />
-      <div className="lp-cursor" aria-hidden="true">Défile →</div>
+      <div className="lp-cursor" aria-hidden="true">{t("lp_scroll", language)}</div>
       <header className="lp-head">
         <a className="brand" href="#/accueil" onClick={(e) => e.preventDefault()}>
           <span className="brand-mark"><Glyph name="auto_awesome" /></span><span>Student World AI</span>
         </a>
         <nav aria-label="Navigation du site">
-          <a href="#fonctionnalites" onClick={goTo("fonctionnalites")}>Fonctionnalités</a>
-          <a href="#etapes" onClick={goTo("etapes")}>Comment ça marche</a>
-          <a href="#profils" onClick={goTo("profils")}>Profils</a>
+          <a href="#fonctionnalites" onClick={goTo("fonctionnalites")}>{t("lp_features", language)}</a>
+          <a href="#etapes" onClick={goTo("etapes")}>{t("lp_how_it_works", language)}</a>
+          <a href="#profils" onClick={goTo("profils")}>{t("lp_profiles", language)}</a>
         </nav>
         <div className="acts">
-          <button className="button button-secondary" type="button" onClick={() => onNavigate("connexion")}>Se connecter</button>
-          <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>Créer un compte</button>
+          <div className="lp-language-switch" role="group" aria-label={t("selectLanguage", language)}>
+            <button type="button" aria-label={t("english", language)} aria-pressed={language === "en"} className={language === "en" ? "on" : ""} onClick={() => setLanguage("en")}>EN</button>
+            <button type="button" aria-label={t("french", language)} aria-pressed={language === "fr"} className={language === "fr" ? "on" : ""} onClick={() => setLanguage("fr")}>FR</button>
+          </div>
+          <button className="button button-secondary" type="button" onClick={() => onNavigate("connexion")}>{t("lp_login", language)}</button>
+          <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>{t("lp_signup", language)}</button>
         </div>
       </header>
 
@@ -303,64 +323,67 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           })}
           <div className="lp-copy">
             <div className="lp-intro">
-              <span className="landing-tag lp-pop" style={{ animationDelay: "1.3s" }}><Glyph name="public" /> Pour tous les étudiants · Léger sur mobile</span>
-              <p className="eyebrow eyebrow-light lp-pop" style={{ animationDelay: "1.4s" }}>Étudier · entreprendre · s’entraider</p>
-              <h1 aria-label={TITLE}>{TITLE.split(" ").map((w, i) => (
+              <span className="landing-tag lp-pop" style={{ animationDelay: "1.3s" }}><Glyph name="public" /> {t("lp_for_students_mobile", language)}</span>
+              <p className="eyebrow eyebrow-light lp-pop" style={{ animationDelay: "1.4s" }}>{t("lp_motto", language)}</p>
+              <h1 aria-label={title}>{title.split(" ").map((w, i) => (
                 <Fragment key={i}><span className="lp-hwm" aria-hidden="true"><span className="lp-hw" style={{ animationDelay: `${1.45 + i * 0.07}s` }}>{w}</span></span>{" "}</Fragment>
               ))}</h1>
-              <p className="lp-lead lp-pop" style={{ animationDelay: "2.1s" }}>Bourses, concours, ressources de cours et entraide dans un seul espace, pour les étudiants comme pour les organisations.</p>
+              <p className="lp-lead lp-pop" style={{ animationDelay: "2.1s" }}>{t("lp_lead", language)}</p>
               <div className="lp-actions lp-pop" style={{ animationDelay: "2.25s" }}>
-                <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>Créer mon espace <span aria-hidden="true">→</span></button>
-                <a className="landing-secondary-link" href="#etapes" onClick={goTo("etapes")}>Découvrir la plateforme</a>
+                <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button>
+                <a className="landing-secondary-link" href="#etapes" onClick={goTo("etapes")}>{t("lp_discover", language)}</a>
               </div>
-              <span className="lp-hint lp-pop" style={{ animationDelay: "2.5s" }}>Défile pour explorer ↓</span>
+              <span className="lp-hint lp-pop" style={{ animationDelay: "2.5s" }}>{t("lp_scroll", language)}</span>
             </div>
-            {CHAPTERS.map((c) => (
+            {chapters.map((c) => (
               <div className="lp-chap" key={c.id}>
                 <p className="eyebrow">{c.label}</p>
                 <h2>{c.title}</h2>
                 <p className="lp-lead">{c.text}</p>
-                <button className="button button-secondary" type="button" onClick={() => onNavigate(c.page)}>Découvrir <span aria-hidden="true">→</span></button>
+                <button className="button button-secondary" type="button" onClick={() => onNavigate(c.page)}>{t("lp_discover_short", language)} <span aria-hidden="true">→</span></button>
               </div>
             ))}
           </div>
           <div className="lp-3d" aria-hidden="true">
             <div className="lp-hero-photo">
-              {[0, 1, 2, 3].map((i) => <Photo key={i} className="lp-bd" src={chapterPhoto(CHAPTERS[i]?.id ?? "") ?? pick(i)} onFail={fail} />)}
+              {[0, 1, 2, 3].map((i) => <Photo key={i} className="lp-bd" src={chapterPhoto(chapters[i]?.id ?? "") ?? pick(i)} onFail={fail} />)}
               <div className="lp-hero-tint" />
             </div>
             <div className="lp-floor" />
             <div className="lp-scene">
-              {CHAPTERS.map((c) => (
+              {chapters.map((c) => (
                 <div className="lp-card" key={c.id}>
                   <div className="lp-card-head"><span className="lp-ico"><Glyph name={c.icon} /></span><strong>{c.short}</strong></div>
-                  <CardFace id={c.id} />
+                  <CardFace id={c.id} language={language} />
                 </div>
               ))}
             </div>
-            <div className="lp-gchip g1" data-d="1.2"><Glyph name="verified" />Source officielle vérifiée</div>
-            <div className="lp-gchip g2" data-d="0.8"><Glyph name="devices" />Léger sur mobile</div>
-            <div className="lp-gchip g3" data-d="1.5"><Glyph name="language" />Ouvert à tous les pays</div>
+            <div className="lp-gchip g1" data-d="1.2"><Glyph name="verified" />{t("lp_official_source_chip", language)}</div>
+            <div className="lp-gchip g2" data-d="0.8"><Glyph name="devices" />{t("lp_light_mobile", language)}</div>
+            <div className="lp-gchip g3" data-d="1.5"><Glyph name="language" />{t("lp_all_countries", language)}</div>
           </div>
           <div className="lp-dots" aria-hidden="true"><i /><i /><i /><i /></div>
         </div>
       </section>
 
       <section className="lp-stm-wrap">
-        <p className="eyebrow lp-rv">Un semestre mieux organisé</p>
-        <h2 className="lp-stm" aria-label={STATEMENT.join(" ")}>{STATEMENT.map((w, i) => <span className={`lp-w${EMPH.test(w) ? " em" : ""}`} key={i}>{w}</span>)}</h2>
+        <p className="eyebrow lp-rv">{t("lp_semester", language)}</p>
+        <h2 className="lp-stm" aria-label={statement.join(" ")}>{statement.map((w, i) => <span className={`lp-w${/^(étudier|study|entreprendre|build|s’entraider|support)$/i.test(w) ? " em" : ""}`} key={i}>{w}</span>)}</h2>
       </section>
 
       <section className="lp-gal">
         <div className="lp-gal-stage">
           <div className="lp-gal-bg" aria-hidden="true">CAMPUS</div>
-          <div className="lp-gal-head"><p className="eyebrow">Vie de campus</p><h2>Étudier, ce n’est jamais seul.</h2></div>
+          <div className="lp-gal-head"><p className="eyebrow">{t("lp_campus_life", language)}</p><h2>{t("lp_study_not_alone", language)}</h2></div>
           <div className="lp-track">
-            {KEYWORDS.map((k, i) => (
-              <figure className="lp-shot" key={k}>
-                <div className="lp-shot-img"><Photo className="" src={pick(8 + i)} onFail={fail} /><figcaption><span>0{i + 1}</span>{k}</figcaption></div>
+            {keywordKeys.map((key, i) => {
+              const keyword = t(key, language);
+              return (
+              <figure className="lp-shot" key={key}>
+                <div className="lp-shot-img"><Photo className="" src={pick(8 + i)} onFail={fail} /><figcaption><span>0{i + 1}</span>{keyword}</figcaption></div>
               </figure>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -368,10 +391,10 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       <section className="lp-st" id="etapes">
         <div className="lp-st-stage">
           <div className="lp-st-photo">{[0, 1, 2].map((i) => <Photo key={i} className="lp-stbg" src={pick(12 + i)} onFail={fail} />)}<div className="lp-st-tint" /></div>
-          <div className="lp-st-head"><p className="eyebrow">Comment ça marche</p><h2>Trois étapes, et tu avances.</h2></div>
+          <div className="lp-st-head"><p className="eyebrow">{t("lp_how_it_works", language)}</p><h2>{t("lp_three_steps", language)}</h2></div>
           <div className="lp-st-body">
             <div className="lp-st-line" aria-hidden="true"><i className="lp-st-fill" /></div>
-            {STEPS.map((s, i) => (
+            {stepsContent.map((s, i) => (
               <article className="lp-step" key={s.title}><span className="lp-stnum">0{i + 1}</span>
                 <div className="lp-st-glass"><span className="lp-ico"><Glyph name={s.icon} /></span><h3>{s.title}</h3><p>{s.text}</p></div></article>
             ))}
@@ -382,9 +405,9 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       <section className="lp-prof" id="profils">
         <div className="lp-prof-stage">
           <div className="lp-prof-photo"><Photo className="lp-prof-bg" src={pick(2)} onFail={fail} /><div className="lp-prof-tint" /></div>
-          <div className="lp-prof-head"><p className="eyebrow">Chaque profil, son espace</p><h2>Trois expériences, une seule plateforme.</h2></div>
+          <div className="lp-prof-head"><p className="eyebrow">{t("lp_profiles", language)}</p><h2>{t("lp_three_experiences", language)}</h2></div>
           <div className="lp-flips">
-            {PROFILES.map((pf) => (
+            {profiles.map((pf) => (
               <div className="lp-flip" key={pf.label}>
                 <div className="lp-flip-in">
                   <div className="lp-face lp-back"><Glyph name={pf.icon} /></div>
@@ -393,7 +416,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
                     <p className="eyebrow">{pf.label}</p>
                     <h3>{pf.title}</h3>
                     <ul>{pf.items.map((it) => <li key={it}>{it}</li>)}</ul>
-                    {pf.cta ? <button className="button button-primary" type="button" onClick={() => onNavigate(pf.page, pf.label === "Organisation" ? "organisation" : undefined)}>{pf.cta} <span aria-hidden="true">→</span></button> : <span className="lp-reserved"><Glyph name="lock" />Accès réservé à l’équipe</span>}
+                    {pf.cta ? <button className="button button-primary" type="button" onClick={() => onNavigate(pf.page, pf.label === t("lp_organization", language) ? "organisation" : undefined)}>{pf.cta} <span aria-hidden="true">→</span></button> : <span className="lp-reserved"><Glyph name="lock" />{t("lp_team_only", language)}</span>}
                   </div>
                 </div>
               </div>
@@ -405,10 +428,10 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       <section className="lp-end">
         <Photo className="lp-cta-photo l" src={pick(5)} onFail={fail} />
         <Photo className="lp-cta-photo r" src={pick(6)} onFail={fail} />
-        <h2 className="lp-rv">Prêt à entrer sur ton campus ?</h2>
-        <div className="lp-rv" style={{ transitionDelay: "120ms" }}><button className="button button-primary lp-shine" type="button" onClick={() => onNavigate("inscription")}>Créer mon espace <span aria-hidden="true">→</span></button></div>
+        <h2 className="lp-rv">{t("lp_ready", language)}</h2>
+        <div className="lp-rv" style={{ transitionDelay: "120ms" }}><button className="button button-primary lp-shine" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button></div>
       </section>
-      <footer className="landing-footer">Student World AI <span>·</span> Un campus numérique conçu avec et pour les étudiants. <span>·</span> Photos : Pexels et Unsplash.</footer>
+      <footer className="landing-footer">Student World AI <span>·</span> {t("lp_footer", language)} <span>·</span> {t("lp_photo_credits", language)}</footer>
     </div>
   );
 }

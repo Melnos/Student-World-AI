@@ -72,6 +72,7 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
             {org && account.org && <Badge tone={account.org.verification === "Vérifiée" ? "ok" : account.org.verification === "Refusée" ? "bad" : "warn"}>{account.org.verification}</Badge>}
             <span>{account.name}</span>
           </div>
+          <button className="icon-button topbar-logout" type="button" aria-label="Se déconnecter" title="Se déconnecter" onClick={onLogout}><Sym>logout</Sym></button>
         </header>
         <main className="page-content">{children}<footer className="app-footer">Student World AI <span>·</span> {caption}</footer></main>
       </div>

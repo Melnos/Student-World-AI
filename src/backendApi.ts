@@ -8,13 +8,14 @@ export async function backendRequest<T>(path: string, body?: unknown): Promise<T
   const user = firebaseAuth?.currentUser;
   if (!user) throw new Error("Connecte-toi pour continuer.");
 
+  const isMultipart = body instanceof FormData;
   const response = await fetch(`${baseUrl}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: {
       Authorization: `Bearer ${await user.getIdToken()}`,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
   });
   const text = await response.text();
   let result: T | BackendError;

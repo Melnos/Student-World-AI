@@ -34,9 +34,11 @@ import { AdvancementToasts, ProgressionPage } from "./Progress";
 import SettingsHub from "./SettingsHub";
 import WorkspaceHub from "./WorkspaceHub";
 import { askAssistant } from "./assistant";
+import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, MAX_EXTRACTED_TEXT } from "./assistantFiles";
+import type { AssistantAttachment } from "./assistantFiles";
 import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
 import { firebaseAuth } from "./firebase";
-import { Avatar, CountUp } from "./ui";
+import { Avatar, CountUp, Sym } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
 import { LanguageProvider } from "./LanguageContext";
 
@@ -195,9 +197,7 @@ function Icon({ children }: { children: string }) {
     "◉": "visibility",
   };
   return (
-    <span className="glyph material-symbols-outlined" aria-hidden="true">
-      {symbols[children] ?? children}
-    </span>
+    <Sym>{symbols[children] ?? children}</Sym>
   );
 }
 
@@ -419,7 +419,7 @@ function Sidebar({
           <strong>{profile.name}</strong>
           <small>{profile.field}</small>
         </span>
-        <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLeave}>↪</button>
+        <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLeave}><Sym>logout</Sym></button>
       </div>
     </aside>
   );
@@ -740,25 +740,40 @@ function AssistantPage({
 }) {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [assistantFiles, setAssistantFiles] = useState<AssistantAttachment[]>([]);
+  const [processingFiles, setProcessingFiles] = useState(false);
   const [assistantError, setAssistantError] = useState("");
+  const logRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
+  }, [data.assistantMessages.length, sending]);
 
   async function sendMessage(text = message) {
     const content = text.trim();
-    if (!content || sending) return;
+    if ((!content && assistantFiles.length === 0) || sending || processingFiles) return;
     const now = new Date().toISOString();
-    const userMessage = { id: makeId(), role: "student" as const, text: content, sentAt: now };
+    const userMessage = {
+      id: makeId(),
+      role: "student" as const,
+      text: content || "Analyse les fichiers joints.",
+      sentAt: now,
+      ...(assistantFiles.length ? { attachments: assistantFiles } : {}),
+    };
     const conversation = [
       ...data.assistantMessages,
       userMessage,
     ].slice(-20).map((item) => ({
       role: item.role === "student" ? "user" as const : "assistant" as const,
-      content: item.text,
+      content: [item.text, ...(item.attachments ?? []).map((attachment) => `Fichier joint : ${attachment.name}\n${attachment.content}`)].join("\n\n"),
     }));
     updateData((current) => ({
       ...current,
       assistantMessages: [...current.assistantMessages, userMessage],
     }));
     setMessage("");
+    setAssistantFiles([]);
     setSending(true);
     setAssistantError("");
     try {
@@ -783,14 +798,43 @@ function AssistantPage({
       <section className="assistant-layout">
         <div className="card assistant-card">
           <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill">Firebase Functions</span></div>
-          <div className="chat-log" aria-live="polite">
+          <div className="chat-log" aria-live="polite" ref={logRef}>
             {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Pose une question pour obtenir une réponse de l’assistant.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
-            {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Information"}</small><p>{item.text}</p></div>)}
+            {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Assistant IA"}</small><p>{item.text}</p>{item.attachments?.map((attachment, index) => <span className="assistant-file-chip" key={`${attachment.name}-${index}`}><Sym>attach_file</Sym>{attachment.name}</span>)}</div>)}
           </div>
           {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
+          {assistantFiles.length > 0 && <div className="assistant-file-list">{assistantFiles.map((file, index) => <span className="assistant-file-chip" key={`${file.name}-${index}`}><Sym>attach_file</Sym>{file.name}<button type="button" onClick={() => setAssistantFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Retirer ${file.name}`}>×</button></span>)}</div>}
           <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={1000} placeholder="Écris ta question…" aria-label="Ta question pour l’assistant" />
-            <ActionButton type="submit" disabled={!message.trim() || sending}>{sending ? "Réponse en cours…" : "Envoyer"} <span aria-hidden="true">→</span></ActionButton>
+            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={4000} placeholder="Écris ta question…" aria-label="Ta question pour l’assistant" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+            <div className="assistant-compose-actions">
+              <label className="button button-secondary assistant-attach"><Sym>attach_file</Sym> Joindre un fichier<input ref={fileRef} className="cache" type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple disabled={processingFiles || sending} onChange={(event) => {
+                const selected = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                if (!selected.length) return;
+                if (assistantFiles.length + selected.length > MAX_ASSISTANT_FILES) {
+                  setAssistantError(`Tu peux joindre jusqu’à ${MAX_ASSISTANT_FILES} fichiers à la fois.`);
+                  return;
+                }
+                if (assistantFiles.reduce((size, file) => size + file.size, 0) + selected.reduce((size, file) => size + file.size, 0) > MAX_ASSISTANT_FILES_SIZE) {
+                  setAssistantError("La taille totale des fichiers ne peut pas dépasser 10 Mo.");
+                  return;
+                }
+                setProcessingFiles(true);
+                setAssistantError("");
+                void extractAssistantFiles(selected)
+                  .then((newFiles) => {
+                    const allFiles = [...assistantFiles, ...newFiles];
+                    if (allFiles.reduce((size, file) => size + file.content.length, 0) > MAX_EXTRACTED_TEXT) {
+                      throw new Error(`Le texte extrait ne peut pas dépasser ${MAX_EXTRACTED_TEXT.toLocaleString("fr-FR")} caractères.`);
+                    }
+                    setAssistantFiles(allFiles);
+                  })
+                  .catch((error: unknown) => setAssistantError(error instanceof Error ? error.message : "Le fichier n’a pas pu être lu."))
+                  .finally(() => setProcessingFiles(false));
+              }} /></label>
+              <small>{processingFiles ? "Lecture du fichier…" : `TXT, MD, PDF ou DOCX · 10 Mo au total · ${MAX_EXTRACTED_TEXT.toLocaleString("fr-FR")} caractères extraits max · texte transmis au fournisseur IA configuré`}</small>
+              <ActionButton type="submit" disabled={(!message.trim() && assistantFiles.length === 0) || sending || processingFiles}>{sending ? "Réponse en cours…" : "Envoyer"} <span aria-hidden="true">→</span></ActionButton>
+            </div>
           </form>
         </div>
         <aside className="card assistant-side">
@@ -803,7 +847,7 @@ function AssistantPage({
   );
 }
 
-const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
+const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
 const allPageIds: PageId[] = [...(Object.keys(pageCopy) as PageId[]), ...NEW_IDS];
 const AUTH_PAGES: PageId[] = ["connexion", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email"];
 const ROLE_TITLES: Partial<Record<PageId, string>> = {
@@ -855,55 +899,6 @@ function App() {
   const [storageMessage, setStorageMessage] = useState("");
   const [notice, setNotice] = useState("");
   const startedRef = useRef(false);
-  const [darkMode, setDarkMode] = useState(false);
-  const [uiLang, setUiLang] = useState("en");
-
-  useEffect(() => {
-    if (!startedRef.current) {
-      startedRef.current = true;
-
-      // Initialize theme from localStorage when app starts
-      const storedTheme = localStorage.getItem("theme");
-      if (storedTheme === "dark") setDarkMode(true);
-      else if (storedTheme === "light") setDarkMode(false);
-      
-      // Initialize language from localStorage when app starts
-      const storedLang = localStorage.getItem("language");
-      if (storedLang === "fr") setUiLang("fr");
-      else setUiLang("en");
-    }
-  }, []);
-
-  // Sync darkMode with document html element
-  useEffect(() => {
-    const html = document.documentElement;
-    if (darkMode) {
-      html.classList.add("dark");
-      html.setAttribute("data-theme", "dark");
-    } else {
-      html.classList.remove("dark");
-      html.removeAttribute("data-theme");
-    }
-  }, [darkMode]);
-
-  // Save darkMode preference to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem("theme", darkMode ? "dark" : "light");
-    } catch (e) {
-      // localStorage not available, ignore
-    }
-  }, [darkMode]);
-
-  // Save language preference to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem("language", uiLang);
-    } catch (e) {
-      // localStorage not available, ignore
-    }
-  }, [uiLang]);
-
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
@@ -1102,11 +1097,11 @@ function App() {
     notify("Merci, ton signalement a été transmis à l’équipe.");
   }
 
-  if (page === "accueil") return <LandingPage onNavigate={navigate} />;
+  if (page === "accueil") return <LanguageProvider><LandingPage onNavigate={navigate} /></LanguageProvider>;
 
   if (!account) {
     if (!AUTH_PAGES.includes(page)) return null;
-    return <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />;
+    return <LanguageProvider><AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} /></LanguageProvider>;
   }
   if (AUTH_PAGES.includes(page) || REDIRECTS[page] || !canAccess(account.role, page)) return null;
 
@@ -1153,7 +1148,7 @@ function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${darkMode ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+        <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
           <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} onNavigate={navigate} onLeave={logoutNow} />
           <div className="app-main">
             <header className="app-topbar">
@@ -1163,6 +1158,9 @@ function App() {
               <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label="Ouvrir mes paramètres">
                 <span>{account.name}</span>
                 <Avatar name={account.name} photo={account.photo} size={32} />
+              </button>
+              <button type="button" className="icon-button topbar-logout" onClick={logoutNow} aria-label="Se déconnecter" title="Se déconnecter">
+                <Icon>logout</Icon>
               </button>
             </header>
             <main className="page-content" key={`${page}-${context}`}>

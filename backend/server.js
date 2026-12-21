@@ -652,11 +652,103 @@ app.post("/api/library/:documentId/delete", verifyFirebaseToken, requireActiveUs
   }
 });
 
+app.post("/api/chat/attachments/upload", verifyFirebaseToken, requireActiveUser, upload.single("file"), async (req, res) => {
+  if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
+  const { threadId, messageId } = req.body || {};
+  if (typeof threadId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(threadId) ||
+      typeof messageId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(messageId) ||
+      !req.file || req.file.size < 1 || req.file.size > 20 * 1024 * 1024) {
+    return res.status(400).json({ error: "Les informations du fichier sont invalides (20 Mo maximum)." });
+  }
+  try {
+    const snapshot = await sharedStateRef.get();
+    const thread = (snapshot.exists ? snapshot.data().threads || [] : []).find((item) => item.id === threadId);
+    if (!thread || !(thread.memberIds || []).includes(req.user.uid)) {
+      return res.status(404).json({ error: "Conversation introuvable." });
+    }
+    const path = `chat/${threadId}/${req.user.uid}/${messageId}`;
+    const contentType = req.file.mimetype || "application/octet-stream";
+    const fileName = req.file.originalname.slice(0, 255);
+    const { error } = await supabase.storage.from(supabaseBucket).upload(path, req.file.buffer, { contentType, upsert: false });
+    if (error) throw error;
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    try {
+      await db.collection("chat_attachments").doc(`${threadId}__${messageId}`).create({
+        threadId, messageId, ownerId: req.user.uid, path, fileName, contentType, fileSize: req.file.size,
+        expiresAt: admin.firestore.Timestamp.fromDate(expiresAt)
+      });
+    } catch (error) {
+      const removal = await supabase.storage.from(supabaseBucket).remove([path]);
+      if (removal.error) console.error("Unreferenced chat attachment removal failed:", removal.error);
+      throw error;
+    }
+    return res.json({ expiresAt: expiresAt.toISOString() });
+  } catch (error) {
+    console.error("Chat attachment upload URL creation failed:", error);
+    return res.status(500).json({ error: "L’autorisation d’envoi du fichier n’a pas pu être créée." });
+  }
+});
+
+app.get("/api/chat/attachments/:threadId/:messageId/download-url", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
+  const { threadId, messageId } = req.params;
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(threadId) || !/^[A-Za-z0-9_-]{1,100}$/.test(messageId)) {
+    return res.status(400).json({ error: "L’identifiant du fichier est invalide." });
+  }
+  try {
+    const snapshot = await sharedStateRef.get();
+    const thread = (snapshot.exists ? snapshot.data().threads || [] : []).find((item) => item.id === threadId);
+    if (!thread || !(thread.memberIds || []).includes(req.user.uid)) {
+      return res.status(404).json({ error: "Conversation introuvable." });
+    }
+    const message = (thread.messages || []).find((item) => item.id === messageId && item.attachment?.id === messageId);
+    const attachmentRef = db.collection("chat_attachments").doc(`${threadId}__${messageId}`);
+    const attachmentSnapshot = await attachmentRef.get();
+    if (!message || !attachmentSnapshot.exists) return res.status(404).json({ error: "Ce fichier n’est plus disponible." });
+    const attachment = attachmentSnapshot.data();
+    if (attachment.threadId !== threadId || attachment.ownerId !== message.authorId) {
+      return res.status(404).json({ error: "Ce fichier n’est plus disponible." });
+    }
+    if (attachment.expiresAt.toDate() <= new Date()) {
+      const { error } = await supabase.storage.from(supabaseBucket).remove([attachment.path]);
+      if (error) throw error;
+      await attachmentRef.delete();
+      return res.status(410).json({ error: "Ce fichier a expiré après 24 heures." });
+    }
+    const { data, error } = await supabase.storage.from(supabaseBucket).createSignedUrl(attachment.path, 60);
+    if (error) throw error;
+    return res.json({ url: data.signedUrl });
+  } catch (error) {
+    console.error("Chat attachment download URL creation failed:", error);
+    return res.status(500).json({ error: "Le lien de consultation du fichier n’a pas pu être créé." });
+  }
+});
+
+async function cleanupExpiredChatAttachments() {
+  if (!db || !supabase) return;
+  try {
+    const expired = await db.collection("chat_attachments")
+      .where("expiresAt", "<=", admin.firestore.Timestamp.now())
+      .limit(100)
+      .get();
+    for (const attachment of expired.docs) {
+      const { error } = await supabase.storage.from(supabaseBucket).remove([attachment.data().path]);
+      if (error) {
+        console.error("Expired chat attachment removal failed:", error);
+        continue;
+      }
+      await attachment.ref.delete();
+    }
+  } catch (error) {
+    console.error("Expired chat attachment cleanup failed:", error);
+  }
+}
+
 app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res) => {
   const messages = req.body?.messages;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 20 ||
       !messages.every((message) => message && ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string" && message.content.trim().length > 0 && message.content.length <= 4000)) {
+        typeof message.content === "string" && message.content.trim().length > 0 && message.content.length <= 16000)) {
     return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
   }
   if (!process.env.OPENAI_API_KEY) {
@@ -696,4 +788,6 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
 
 app.listen(PORT, () => {
   console.log(`Student World AI backend running on port ${PORT}`);
+  const cleanupTimer = setInterval(() => { void cleanupExpiredChatAttachments(); }, 60 * 60 * 1000);
+  cleanupTimer.unref();
 });
