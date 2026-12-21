@@ -69,6 +69,33 @@ app.get("/health", (req, res) => {
   res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
+app.get('/api/data', async (req, res) => {
+  try {
+    if (!db) return res.status(500).json({ error: "Firebase Admin not configured on backend" });
+    const snap = await db.collection("sharedData").doc("state").get();
+    if (!snap.exists) {
+      const defaultShared = { accounts: [], threads: [], projects: [], logs: [], applications: [] };
+      await db.collection("sharedData").doc("state").set(defaultShared);
+      return res.json(defaultShared);
+    }
+    res.json(snap.data());
+  } catch (err) {
+    console.error("Erreur /api/data GET :", err);
+    res.status(500).json({ error: err.message || "Internal server error" });
+  }
+});
+
+app.post('/api/data', async (req, res) => {
+  try {
+    if (!db) return res.status(500).json({ error: "Firebase Admin not configured on backend" });
+    await db.collection("sharedData").doc("state").set(req.body, { merge: true });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Erreur /api/data POST :", err);
+    res.status(500).json({ error: err.message || "Internal server error" });
+  }
+});
+
 
 app.post("/api/documents/upload", verifyFirebaseToken, upload.single("file"), async (req, res) => {
   try {

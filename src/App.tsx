@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { emptyAppData, loadAppData, saveAppData } from "./storage";
 import { FAMILIES as fields } from "./families";
-import { PUBLIC_PAGES, SHARED_KEY, addLog, canAccess, homePage, loadShared, logout as logoutAccount, prefsOf, saveShared, unreadCount } from "./accounts";
+import { PUBLIC_PAGES, SHARED_KEY, addLog, canAccess, homePage, loadShared, logout as logoutAccount, prefsOf, saveShared, unreadCount, emptyShared } from "./accounts";
 import type { ReceivedApplication, Report, Shared } from "./accounts";
 import AuthScreen from "./AuthScreens";
 import type { AuthCtx, AuthView } from "./AuthScreens";
@@ -818,7 +818,11 @@ function ReportBox({ onSend }: { onSend: (reason: string) => void }) {
 const REDIRECTS: Partial<Record<PageId, PageId>> = { concours: "opportunites", "groupes-etude": "messages", profil: "parametres", "simulateur-entretien": "assistant-ia" };
 
 function App() {
-  const [shared, setShared] = useState<Shared>(() => loadShared());
+  const [shared, setShared] = useState<Shared>(emptyShared);
+// Load shared data from backend on mount
+useEffect(() => {
+  loadShared().then(setShared);
+}, []);
   const [priv, setPriv] = useState<AppData>(emptyAppData);
   const [privOwner, setPrivOwner] = useState("");
   const [page, setPage] = useState<PageId>(() => routeFromHash());
@@ -876,13 +880,20 @@ function App() {
     }
   }, [uiLang]);
 
-  useEffect(() => { saveShared(shared); }, [shared]);
+  // Sauvegarde des données partagées en arrière-plan (déconnecté du moment critique)
+useEffect(() => {
+  // saveShared est asynchrone ; on lance le sauvegarde sans attendre ici pour ne pas bloquer le montage
+  saveShared(shared).catch(() => {/* ignore errors during mount */});
+}, [shared]);
 
   // Une autre fenêtre a modifié les données partagées (messages, offres…) : on se met à jour.
   useEffect(() => {
-    function onStorage(event: StorageEvent) { if (event.key === SHARED_KEY) setShared(loadShared()); }
+    function onStorage(event: StorageEvent) { if (event.key === SHARED_KEY) loadShared().then(setShared); }
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  useEffect(() => {
+    loadShared().then(setShared);
   }, []);
 
   const sessionAccount = shared.session ? shared.accounts.find((item) => item.id === shared.session?.accountId) : undefined;

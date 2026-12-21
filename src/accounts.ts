@@ -90,7 +90,6 @@ export type Shared = {
 };
 
 export const SHARED_KEY = "student-world-ai.shared.v1";
-const SESSION_MS = 12 * 60 * 60 * 1000;
 
 export const emptyShared: Shared = {
   accounts: [], session: null, offers: [], received: [], reports: [], log: [], proposals: [], verified: [],
@@ -102,20 +101,25 @@ export function makeId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function loadShared(): Shared {
+export async function loadShared(): Promise<Shared> {
   try {
-    const raw = window.localStorage.getItem(SHARED_KEY);
-    if (!raw) return emptyShared;
-    const parsed = JSON.parse(raw) as Partial<Shared>;
-    const merged: Shared = { ...emptyShared, ...parsed, settings: { ...emptyShared.settings, ...(parsed.settings ?? {}) } };
-    if (merged.session && Date.now() - merged.session.startedAt > SESSION_MS) merged.session = null;
-    return merged;
+    const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/data`);
+    if (!response.ok) return emptyShared;
+    return await response.json();
   } catch {
     return emptyShared;
   }
 }
-export function saveShared(shared: Shared): void {
-  try { window.localStorage.setItem(SHARED_KEY, JSON.stringify(shared)); } catch { /* stockage indisponible */ }
+export async function saveShared(shared: Shared): Promise<void> {
+  try {
+    await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/data`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(shared)
+    });
+  } catch {
+    // stockage distant échoué, on ignore
+  }
 }
 
 export function addLog(shared: Shared, actor: string, action: string): Shared {
