@@ -1,4 +1,5 @@
-export default function LangueHub() {
+import type { PageId } from "./types";
+export default function LangueHub({ navigate }: { navigate: (page: PageId) => void }) {
   const langues = [
     { code: "en", nom: "Anglais", drapeau: "🇬🇧", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
     { code: "ja", nom: "Japonais", drapeau: "🇯🇵", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
@@ -47,7 +48,7 @@ export default function LangueHub() {
                   <strong>{l.nom}</strong>
                   <p className="muted">{l.niveaux.length} niveaux disponibles</p>
                 </div>
-                <button type="button" className="langue-start">Commencer</button>
+                          <button type="button" className="langue-start" onClick={() => navigate("apprentissage-langues" as any)}>Commencer</button>
               </div>
               <div className="langue-niveaux">
                 {l.niveaux.map((niveau) => (

@@ -45,6 +45,13 @@
 .niveau-chip:hover { background: var(--surface-soft); color: var(--forest); border-color: var(--forest); }
 .langue-progression { padding: 20px; }
 .langue-settings { display: grid; gap: 18px; }
+
+/* Mobile nav picker styles */
+.nav-picker { padding: 12px; background: var(--surface-soft); border-radius: 12px; margin-top: 12px; }
+.nav-chip { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 20px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 700; transition: all 0.2s ease; white-space: nowrap; }
+.nav-chip:hover { border-color: var(--forest); background: var(--surface-soft); color: var(--forest); }
+.nav-chip.on { border-color: var(--forest); background: var(--forest); color: #fff; }
+.nav-chip .sym { width: 16px; }
 .langue-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .langue-setting-row:first-child { border-top: 0; }
 .langue-setting-row strong { font-size: 13px; }

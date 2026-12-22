@@ -1197,7 +1197,7 @@ function App() {
               {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
               {page === "communaute" && <HelpHub {...sp} />}
 
-              {page === "apprentissage-langues" && <LangueHub />}
+              {page === "apprentissage-langues" && <LangueHub navigate={(page) => navigate(page as PageId)} />}
 
               {page === "messages" && <ChatPage {...sp} context={context} />}
               {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} />}
