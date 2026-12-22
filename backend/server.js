@@ -25,28 +25,214 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024 }
 });
 
-let adminInitialized = false;
-try {
-  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (serviceAccountJson) {
-    const serviceAccount = JSON.parse(serviceAccountJson);
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount)
-    });
-    adminInitialized = true;
-    console.log("Firebase Admin initialized successfully.");
-  } else {
-    console.warn("WARNING: FIREBASE_SERVICE_ACCOUNT_JSON not provided.");
-  }
-} catch (err) {
-  console.error("Failed to initialize Firebase Admin:", err);
+// ── Gestion des fournisseurs IA ──────────────────────────────────────────────
+
+/**
+ * Parse un objet fournisseur JSON en normalisant les noms de champs.
+ * Accepte: apiKey / api_key / key, baseUrl / base_url / endpoint, model
+ * Retourne { key, baseUrl, model } avec key masqué pour le logging.
+ */
+function parseProvider(raw) {
+  if (!raw) return null;
+  const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+
+  // Normaliser la clé API (apiKey / api_key / key)
+  let apiKey = obj.apiKey || obj.api_key || obj.key || null;
+
+  // Normaliser l'URL de base (baseUrl / base_url / endpoint)
+  let baseUrl = obj.baseUrl || obj.base_url || obj.endpoint || null;
+
+  // Normaliser le modèle
+  const model = obj.model || "gpt-4o-mini";
+
+  // Sécurité : ne jamais retourner la clé en clair; on la masque pour le logging
+  // La clé est stockée séparément dans la structure Provider
+
+  return { apiKey, baseUrl, model };
 }
 
-const db = adminInitialized ? admin.firestore() : null;
+/**
+ * Classe gérant une liste de fournisseurs IA avec rotation round-robin
+ * et bascule automatique en cas d'erreur.
+ */
+class AiProviders {
+  constructor() {
+    // Essayer de parser AI_PROVIDERS_JSON en premier
+    let providersJson = process.env.AI_PROVIDERS_JSON;
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const supabaseBucket = process.env.SUPABASE_BUCKET || "library";
+    // Fallback vers OPENAI_BASE_URL + OPENAI_API_KEY si vide
+    if (!providersJson || providersJson.trim() === "") {
+      const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+      const apiKey = process.env.OPENAI_API_KEY;
+      if (apiKey) {
+        providersJson = JSON.stringify([
+          { apiKey, baseUrl, model: process.env.OPENAI_MODEL || "gpt-4o-mini" }
+        ]);
+        console.log("AI_PROVIDERS_JSON vide → utilisation du fallback OPENAI_BASE_URL/OPENAI_API_KEY");
+      }
+    }
+
+    this.providers = [];
+    this.currentIndex = 0;
+
+    if (providersJson) {
+      try {
+        const rawArray = JSON.parse(providersJson);
+        if (Array.isArray(rawArray)) {
+          for (const raw of rawArray) {
+            const parsed = parseProvider(raw);
+            if (parsed && parsed.apiKey && parsed.baseUrl) {
+              // Stocker la clé séparément pour ne pas la logger
+              this.providers.push({
+                key: parsed.apiKey,
+                baseUrl: parsed.baseUrl,
+                model: parsed.model || "gpt-4o-mini",
+                // On ne stocke pas la clé en clair dans le logging
+              });
+              console.log(`Fournisseur IA ajouté : ${parsed.baseUrl} (modèle: ${parsed.model})`);
+            } else {
+              console.warn("Fournisseur IA ignoré : clé ou URL manquante");
+            }
+          }
+        } else {
+          console.error("AI_PROVIDERS_JSON doit être un tableau JSON d'objets fournisseurs");
+        }
+      } catch (e) {
+        console.error("Erreur lors du parsing de AI_PROVIDERS_JSON :", e.message);
+      }
+    }
+
+    if (this.providers.length === 0) {
+      console.warn("Aucun fournisseur IA configuré — les requêtes IA échoueront");
+    } else {
+      console.log(` ${this.providers.length} fournisseur(s) IA configuré(s)`);
+    }
+  }
+
+  /**
+   * Obtenir le fournisseur actuel (round-robin)
+   */
+  getCurrent() {
+    if (this.providers.length === 0) return null;
+    return this.providers[this.currentIndex];
+  }
+
+  /**
+   * Passer au fournisseur suivant (round-robin)
+   */
+  next() {
+    if (this.providers.length === 0) return;
+    this.currentIndex = (this.currentIndex + 1) % this.providers.length;
+  }
+
+  /**
+   * Faire bascule vers le fournisseur suivant en cas d'erreur.
+   * À appeler lorsqu'on reçoit une erreur rétryable (401, 403, 408, 429, 5xx, timeout).
+   * Retourne true si un fournisseur suivant a été sélectionné, false sinon.
+   */
+  retry() {
+    if (this.providers.length <= 1) return false;
+    this.next();
+    return true;
+  }
+}
+
+const aiProviders = new AiProviders();
+
+// Helper : détecter les erreurs rétryables
+function isRetryableError(statusCode) {
+  if (statusCode === undefined) return true; // timeout ou erreur réseau
+  return [
+    401, // Non autorisé - clé invalide
+    403, // Interdit - clé refusée
+    408, // Délai dépassé
+    429, // Trop de requêtes
+    500, 502, 503, 504 // Erreurs serveur
+  ].includes(statusCode);
+}
+
+/* ── Point de terminaison IA ────────────────────────────────────────────── */
+
+app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+  const messages = req.body?.messages;
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length > 20 ||
+      !messages.every((message) => message && ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string" && message.content.trim().length > 0 && message.content.length <= 16000)) {
+    return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
+  }
+
+  // Essayer avec chaque fournisseur en rotation jusqu'à épuisement
+  let attempts = 0;
+  const maxAttempts = aiProviders.providers.length || 1;
+
+  while (attempts < maxAttempts) {
+    const provider = aiProviders.getCurrent();
+    if (!provider) {
+      return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
+    }
+
+    const baseUrl = provider.baseUrl;
+    const apiKey = provider.key; // jamais loggé
+    const model = provider.model;
+
+    try {
+      const base = new URL(baseUrl);
+      const response = await fetch(`${base.toString().replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          // JAMAIS logger la clé ; on l'envoie directement
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({ model: model, messages }),
+        signal: AbortSignal.timeout(30000)
+      });
+
+      const statusCode = response.status;
+
+      if (response.ok) {
+        const result = await response.json();
+        const reply = result.choices?.[0]?.message?.content;
+        if (typeof reply !== "string" || !reply.trim()) {
+          // Réessayer avec le fournisseur suivant
+          aiProviders.next();
+          attempts++;
+          continue;
+        }
+        return res.json({ modelUsed: model, reply: reply.trim() });
+      }
+
+      // Gestion de la bascule automatique
+      if (isRetryableError(statusCode)) {
+        // Ne JAMAIS logger la clé API, seulement le code d'état
+        console.error("Fournisseur IA retour statut %d, bascule vers le suivant", statusCode);
+        aiProviders.next();
+        attempts++;
+        if (attempts >= maxAttempts) {
+          return res.status(502).json({ error: "Tous les fournisseurs IA ont refusé la requête. Réessaie plus tard." });
+        }
+        continue; // Essayer le fournisseur suivant
+      }
+
+      // Erreur non rétryable (400, 404, etc.)
+      console.error("Fournisseur IA erreur non rétryable : %d", statusCode);
+      return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
+
+    } catch (fetchError) {
+      // Erreur réseau / timeout
+      console.error("Erreur requête fournisseur IA :", fetchError.message);
+      aiProviders.next();
+      attempts++;
+      if (attempts >= maxAttempts) {
+        return res.status(502).json({ error: "Tous les fournisseurs IA sont injoignables. Réessaie plus tard." });
+      }
+      continue; // Essayer le fournisseur suivant
+    }
+  }
+
+  // Si on sort de la boucle sans succès
+  return res.status(502).json({ error: "Tous les fournisseurs IA ont échoué. Réessaie plus tard." });
+});
 
 const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: false }
