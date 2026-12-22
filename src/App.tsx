@@ -40,38 +40,59 @@ import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
 import { firebaseAuth } from "./firebase";
 import { Avatar, CountUp, Sym } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
-import { LanguageProvider } from "./LanguageContext";
+import { useLanguage } from "./LanguageContext";
+import { t } from "./i18n";
 
 type UpdateData = (update: (current: AppData) => AppData) => void;
 
 const navigation: { title: string; items: { id: PageId; label: string; icon: string }[] }[] = [
   {
-    title: "Étudier",
+    title: "navStudy",
     items: [
-      { id: "tableau-de-bord", label: "Tableau de bord", icon: "dashboard" },
-      { id: "opportunites", label: "Opportunités", icon: "work_outline" },
-      { id: "suivi-candidatures", label: "Suivi des candidatures", icon: "assignment" },
-      { id: "calendrier", label: "Calendrier", icon: "calendar_month" },
-      { id: "bibliotheque", label: "Bibliothèque", icon: "auto_stories" },
-      { id: "espace-travail", label: "Espace de travail", icon: "edit_note" },
-      { id: "assistant-ia", label: "Assistant IA", icon: "smart_toy" },
-      { id: "apprentissage-langues", label: "Langues", icon: "translate" },
+      { id: "tableau-de-bord", label: "dashboard", icon: "dashboard" },
+      { id: "opportunites", label: "opportunities", icon: "work_outline" },
+      { id: "suivi-candidatures", label: "applicationTracking", icon: "assignment" },
+      { id: "calendrier", label: "calendar", icon: "calendar_month" },
+      { id: "bibliotheque", label: "library", icon: "auto_stories" },
+      { id: "espace-travail", label: "workspace", icon: "edit_note" },
+      { id: "assistant-ia", label: "assistantIA", icon: "smart_toy" },
+      { id: "apprentissage-langues", label: "languages", icon: "translate" },
     ],
   },
   {
-    title: "Communauté",
+    title: "navCommunity",
     items: [
-      { id: "communaute", label: "Entraide", icon: "volunteer_activism" },
-      { id: "messages", label: "Messages", icon: "chat" },
-      { id: "progression", label: "Progression", icon: "military_tech" },
-      { id: "notifications", label: "Notifications", icon: "notifications" },
+      { id: "communaute", label: "peerSupport", icon: "volunteer_activism" },
+      { id: "messages", label: "messages", icon: "chat" },
+      { id: "progression", label: "progress", icon: "military_tech" },
+      { id: "notifications", label: "notifications", icon: "notifications" },
     ],
   },
   {
-    title: "Mon compte",
-    items: [{ id: "parametres", label: "Paramètres", icon: "settings" }],
+    title: "navMyAccount",
+    items: [{ id: "parametres", label: "settingsTitle", icon: "settings" }],
   },
 ];
+
+const pageTitleKeys: Partial<Record<PageId, string>> = {
+  "tableau-de-bord": "dashboard",
+  opportunites: "opportunities",
+  "detail-offre": "detailOffre",
+  "suivi-candidatures": "applicationTracking",
+  concours: "competitionNav",
+  calendrier: "calendar",
+  bibliotheque: "library",
+  "espace-travail": "workspace",
+  "assistant-ia": "assistantIA",
+  communaute: "peerSupport",
+  "groupes-etude": "studyGroups",
+  progression: "progress",
+  notifications: "notifications",
+  profil: "profile",
+  parametres: "settingsTitle",
+  "apprentissage-langues": "languages",
+  messages: "messages",
+};
 
 const pageCopy: Record<LegacyPageId, { title: string; description: string }> = {
   accueil: {
@@ -283,10 +304,11 @@ function PageHeading({
   description: string;
   action?: ReactNode;
 }) {
+  const { language } = useLanguage();
   return (
     <div className="page-heading">
       <div>
-        <p className="eyebrow">Student World AI · Espace étudiant</p>
+        <p className="eyebrow">{t("appName", language)} · {t("studentSpace", language)}</p>
         <h1>{title}</h1>
         <p className="page-description">{description}</p>
       </div>
@@ -383,17 +405,18 @@ function Sidebar({
   onNavigate: (page: PageId) => void;
   onLeave: () => void;
 }) {
+  const { language } = useLanguage();
   return (
     <aside className="sidebar">
       <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
         <span className="brand-mark"><Icon>✳</Icon></span>
         <span>Student World AI</span>
       </a>
-      <div className="sidebar-caption">Espace étudiant</div>
-      <nav className="main-nav" aria-label="Navigation principale">
+      <div className="sidebar-caption">{t("studentSpace", language)}</div>
+      <nav className="main-nav" aria-label={t("primaryNavigation", language)}>
         {navigation.map((group) => (
           <div className="nav-group" key={group.title}>
-            <p className="nav-group-title">{group.title}</p>
+            <p className="nav-group-title">{t(group.title, language)}</p>
             <div className="nav-group-list">
               {group.items.map((item) => (
                 <button
@@ -404,7 +427,7 @@ function Sidebar({
                   onClick={() => onNavigate(item.id)}
                 >
                   <Icon>{item.icon}</Icon>
-                  <span>{item.label}</span>
+                  <span>{t(item.label, language)}</span>
                   {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
                 </button>
               ))}
@@ -419,7 +442,7 @@ function Sidebar({
           <strong>{profile.name}</strong>
           <small>{profile.field}</small>
         </span>
-        <button className="icon-button" type="button" aria-label="Se déconnecter" onClick={onLeave}><Sym>logout</Sym></button>
+        <button className="icon-button" type="button" aria-label={t("logout", language)} onClick={onLeave}><Sym>logout</Sym></button>
       </div>
     </aside>
   );
@@ -887,6 +910,7 @@ function ReportBox({ onSend }: { onSend: (reason: string) => void }) {
 const REDIRECTS: Partial<Record<PageId, PageId>> = { concours: "opportunites", "groupes-etude": "messages", profil: "parametres", "simulateur-entretien": "assistant-ia" };
 
 function App() {
+  const { language } = useLanguage();
   const [shared, setShared] = useState<Shared>(emptyShared);
   const [sharedLoaded, setSharedLoaded] = useState(false);
   const [authUid, setAuthUid] = useState("");
@@ -1097,11 +1121,11 @@ function App() {
     notify("Merci, ton signalement a été transmis à l’équipe.");
   }
 
-  if (page === "accueil") return <LanguageProvider><LandingPage onNavigate={navigate} /></LanguageProvider>;
+  if (page === "accueil") return <LandingPage onNavigate={navigate} />;
 
   if (!account) {
     if (!AUTH_PAGES.includes(page)) return null;
-    return <LanguageProvider><AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} /></LanguageProvider>;
+    return <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />;
   }
   if (AUTH_PAGES.includes(page) || REDIRECTS[page] || !canAccess(account.role, page)) return null;
 
@@ -1111,51 +1135,49 @@ function App() {
   if (account.role !== "student") {
     return (
       <ThemeProvider>
-        <LanguageProvider>
-          <>
-            <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
-              {page === "espace-organisation" && <OrgDashboard {...sp} />}
-              {page === "organisation-profil" && <OrgProfile {...sp} />}
-              {page === "organisation-publier" && <OrgPublish {...sp} />}
-              {page === "organisation-offres" && <OrgOffers {...sp} />}
-              {page === "candidatures-recues" && <OrgApplications {...sp} />}
-              {page === "organisation-statistiques" && <OrgStats {...sp} />}
-              {page === "organisation-notifications" && <OrgNotifications {...sp} />}
-              {(page === "organisation-parametres" || page === "admin-parametres") && <SettingsHub {...sp} />}
-              {page === "messages" && <ChatPage {...sp} context={context} />}
-              {page === "administration" && <AdminDashboard {...sp} />}
-              {page === "admin-utilisateurs" && <AdminUsers {...sp} />}
-              {page === "admin-organisations" && <AdminOrgs {...sp} />}
-              {page === "admin-validation" && <AdminValidation {...sp} />}
-              {page === "admin-signalements" && <AdminReports {...sp} />}
-              {page === "admin-statistiques" && <AdminStats {...sp} />}
-              {page === "admin-journal" && <AdminLog {...sp} />}
-              {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
-              {page === "admin-outils" && <SuperTools {...sp} />}
-            </RoleShell>
-            {notice && <div className="toast" role="status">{notice}</div>}
-          </>
-        </LanguageProvider>
+        <>
+          <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
+            {page === "espace-organisation" && <OrgDashboard {...sp} />}
+            {page === "organisation-profil" && <OrgProfile {...sp} />}
+            {page === "organisation-publier" && <OrgPublish {...sp} />}
+            {page === "organisation-offres" && <OrgOffers {...sp} />}
+            {page === "candidatures-recues" && <OrgApplications {...sp} />}
+            {page === "organisation-statistiques" && <OrgStats {...sp} />}
+            {page === "organisation-notifications" && <OrgNotifications {...sp} />}
+            {(page === "organisation-parametres" || page === "admin-parametres") && <SettingsHub {...sp} />}
+            {page === "messages" && <ChatPage {...sp} context={context} />}
+            {page === "administration" && <AdminDashboard {...sp} />}
+            {page === "admin-utilisateurs" && <AdminUsers {...sp} />}
+            {page === "admin-organisations" && <AdminOrgs {...sp} />}
+            {page === "admin-validation" && <AdminValidation {...sp} />}
+            {page === "admin-signalements" && <AdminReports {...sp} />}
+            {page === "admin-statistiques" && <AdminStats {...sp} />}
+            {page === "admin-journal" && <AdminLog {...sp} />}
+            {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
+            {page === "admin-outils" && <SuperTools {...sp} />}
+          </RoleShell>
+          {notice && <div className="toast" role="status">{notice}</div>}
+        </>
       </ThemeProvider>
     );
   }
 
   if (!profile) return null;
-  const copyTitle = (pageCopy as Partial<Record<PageId, { title: string }>>)[page]?.title ?? ROLE_TITLES[page] ?? (page === "messages" ? "Messages" : "");
+  const titleKey = pageTitleKeys[page];
+  const copyTitle = titleKey ? t(titleKey, language) : ROLE_TITLES[page] ?? "";
   const selectedOffer = data.verifiedOpportunities.find((item) => item.id === context) ?? null;
   const applications = data.applications.length;
 
   return (
     <ThemeProvider>
-      <LanguageProvider>
-        <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+      <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
           <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} onNavigate={navigate} onLeave={logoutNow} />
           <div className="app-main">
             <header className="app-topbar">
               <div className="mobile-brand"><span className="brand-mark"><Icon>✳</Icon></span><strong>Student World AI</strong></div>
               <span className="topbar-context">{copyTitle}</span>
               <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
-              <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label="Ouvrir mes paramètres">
+              <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
                 <span>{account.name}</span>
                 <Avatar name={account.name} photo={account.photo} size={32} />
               </button>
@@ -1181,13 +1203,12 @@ function App() {
               {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} />}
               {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
               {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
-              <footer className="app-footer">Student World AI <span>·</span> Une communauté qui avance ensemble.</footer>
+              <footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer>
             </main>
           </div>
           <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
           {notice && <div className="toast" role="status">{notice}</div>}
-        </div>
-      </LanguageProvider>
+      </div>
     </ThemeProvider>
   );
 }

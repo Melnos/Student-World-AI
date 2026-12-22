@@ -2,12 +2,16 @@ import { useEffect, useState } from "react";
 import { ACHIEVEMENTS, statsFor, totalPoints } from "./accounts";
 import type { Account, Shared } from "./accounts";
 import { CountUp, Heading, Notice, Sym } from "./ui";
+import { useLanguage } from "./LanguageContext";
+import { t } from "./i18n";
 
 const BRANCHES = ["Bibliothèque", "Espace de travail", "Entraide", "Messages", "Candidatures", "Profil"];
 const seenKey = (id: string) => `student-world-ai.achievements.${id}`;
+const branchKey = (branch: string) => `progressBranch${BRANCHES.indexOf(branch)}`;
+const achievementKey = (id: string, type: "Title" | "Text") => `achievement${type}_${id}`;
 
-// Fenêtres « Progrès acquis » : une par nouveau progrès débloqué.
 export function AdvancementToasts({ account, shared, applications, enabled }: { account: Account; shared: Shared; applications: number; enabled: boolean }) {
+  const { language } = useLanguage();
   const [queue, setQueue] = useState<string[]>([]);
   const unlocked = ACHIEVEMENTS.filter((a) => a.test(statsFor(shared, account, applications))).map((a) => a.id);
   const signature = unlocked.join(",");
@@ -28,12 +32,14 @@ export function AdvancementToasts({ account, shared, applications, enabled }: { 
   return (
     <div className="advancement" role="status" key={current.id}>
       <span className="advancement-icon"><Sym>{current.icon}</Sym></span>
-      <div><small>Progrès acquis !</small><strong>{current.title}</strong></div>
+      <div><small>{t("progressUnlocked", language)}</small><strong>{t(achievementKey(current.id, "Title"), language)}</strong></div>
     </div>
   );
 }
 
 export function ProgressionPage({ account, shared, applications }: { account: Account; shared: Shared; applications: number }) {
+  const { language } = useLanguage();
+  const tr = (key: string) => t(key, language);
   const stats = statsFor(shared, account, applications);
   const points = totalPoints(stats);
   const level = Math.floor(points / 50) + 1;
@@ -43,30 +49,48 @@ export function ProgressionPage({ account, shared, applications }: { account: Ac
   useEffect(() => { const t = window.setTimeout(() => setFilled(true), 120); return () => window.clearTimeout(t); }, []);
   const unlocked = ACHIEVEMENTS.filter((a) => a.test(stats));
   const detail = ACHIEVEMENTS.find((a) => a.id === active);
-  return (<>
-    <Heading eyebrow="Student World AI · Progression" title="Ta progression" description="Chaque dépôt, projet, coup de main et candidature te rapporte des points." />
-    <section className="level-hero">
-      <div className="level-ring" style={{ ["--p" as string]: filled ? into / 50 : 0 }}><div><small>Niveau</small><strong><CountUp value={level} /></strong></div></div>
-      <div className="level-info">
-        <div className="level-numbers"><div><strong><CountUp value={points} /></strong><span>points au total</span></div><div><strong><CountUp value={points} /></strong><span>points disponibles</span></div><div><strong><CountUp value={unlocked.length} />/{ACHIEVEMENTS.length}</strong><span>progrès acquis</span></div></div>
-        <div className="level-bar" aria-label={`${into} points sur 50 pour le niveau suivant`}><i style={{ width: filled ? `${(into / 50) * 100}%` : "0%" }} /></div>
-        <p className="muted small">Encore {50 - into} points pour le niveau {level + 1}. Les points obtenus au total restent sur ton profil.</p>
-        <button type="button" className="button button-secondary" disabled title="Bientôt disponible">Convertir mes points en Premium · bientôt</button>
-      </div>
-    </section>
-    <section className="card"><p className="eyebrow">Arbre des progrès</p><h2>Débloque chaque branche</h2>
-      <div className="tree">{BRANCHES.map((branch, b) => {
-        const nodes = ACHIEVEMENTS.filter((a) => a.branch === branch);
-        return (<div className="branch" key={branch} style={{ animationDelay: `${b * 90}ms` }}><h3>{branch}</h3>
-          {nodes.map((a, i) => { const ok = a.test(stats); return (
-            <div className="node-wrap" key={a.id}>{i > 0 && <span className={`link ${ok ? "on" : ""}`} />}
-              <button type="button" className={`node ${ok ? "on" : ""}`} aria-label={`${a.title} : ${ok ? "acquis" : "à débloquer"}`} onClick={() => setActive(a.id === active ? "" : a.id)}><Sym>{ok ? a.icon : "lock"}</Sym></button>
-              <span className="node-label">{a.title}</span></div>); })}</div>);
-      })}</div>
-      {detail ? <Notice>{detail.title} : {detail.text} {detail.test(stats) ? "Acquis." : "Pas encore débloqué."}</Notice> : <p className="muted small">Touche un progrès pour voir ce qu’il faut faire.</p>}
-    </section>
-    <section className="card"><h2>Comment gagner des points</h2><div className="table-wrap"><table className="data-table"><tbody>
-      <tr><td>Déposer un document dans la bibliothèque</td><td>+10</td></tr><tr><td>Créer un projet</td><td>+20</td></tr><tr><td>Ajouter un fichier à un projet</td><td>+2</td></tr>
-      <tr><td>Proposer ton aide</td><td>+10</td></tr><tr><td>Poser une demande d’aide</td><td>+5</td></tr><tr><td>Suivre une candidature</td><td>+5</td></tr><tr><td>Compléter ton profil (photo et téléphone)</td><td>+20</td></tr></tbody></table></div></section>
-  </>);
+  return (
+    <>
+      <Heading eyebrow={`Student World AI · ${tr("progressTitle")}`} title={tr("progressYourProgress")} description={tr("progressDescription")} />
+      <section className="level-hero">
+        <div className="level-ring" style={{ ["--p" as string]: filled ? into / 50 : 0 }}><div><small>{tr("progressLevel")}</small><strong><CountUp value={level} /></strong></div></div>
+        <div className="level-info">
+          <div className="level-numbers"><div><strong><CountUp value={points} /></strong><span>{tr("progressTotalPoints")}</span></div><div><strong><CountUp value={points} /></strong><span>{tr("progressAvailablePoints")}</span></div><div><strong><CountUp value={unlocked.length} />/{ACHIEVEMENTS.length}</strong><span>{tr("progressUnlockedCount")}</span></div></div>
+          <div className="level-bar" aria-label={tr("progressBarLabel").replace("{points}", String(into))}><i style={{ width: filled ? `${(into / 50) * 100}%` : "0%" }} /></div>
+          <p className="muted small">{tr("progressPointsToNext").replace("{points}", String(50 - into)).replace("{level}", String(level + 1))}</p>
+          <button type="button" className="button button-secondary" disabled title={tr("progressComingSoon")}>{tr("progressPremiumComingSoon")}</button>
+        </div>
+      </section>
+      <section className="card"><p className="eyebrow">{tr("progressTree")}</p><h2>{tr("progressUnlockBranches")}</h2>
+        <div className="tree-view">
+          {BRANCHES.map((branch, b) => {
+            const nodes = ACHIEVEMENTS.filter((a) => a.branch === branch);
+            return (
+              <div className="branch" key={branch} style={{ animationDelay: `${b * 90}ms` }}>
+                <h3>{tr(branchKey(branch))}</h3>
+                <div className="branch-nodes">
+                  {nodes.map((a, i) => {
+                    const ok = a.test(stats);
+                    return (
+                      <div className="node-item" key={a.id}>
+                        {i > 0 && <div className={`branch-connector ${ok ? "on" : ""}`} />}
+                        <button type="button" className={`node ${ok ? "on" : ""}`} aria-label={`${t(achievementKey(a.id, "Title"), language)}: ${ok ? tr("progressUnlocked") : tr("progressLocked")}`} onClick={() => setActive(a.id === active ? "" : a.id)}>
+                          <Sym>{ok ? a.icon : "lock"}</Sym>
+                        </button>
+                        <span className="node-label">{t(achievementKey(a.id, "Title"), language)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {detail ? <Notice>{t(achievementKey(detail.id, "Title"), language)} : {t(achievementKey(detail.id, "Text"), language)} {detail.test(stats) ? tr("progressStatusUnlocked") : tr("progressStatusLocked")}</Notice> : <p className="muted small">{tr("progressTapHint")}</p>}
+      </section>
+      <section className="card"><h2>{tr("progressHowToEarn")}</h2><div className="table-wrap"><table className="data-table"><tbody>
+        <tr><td>{tr("progressEarnDeposit")}</td><td>+5</td></tr><tr><td>{tr("progressEarnProject")}</td><td>+10</td></tr><tr><td>{tr("progressEarnFile")}</td><td>+1</td></tr>
+        <tr><td>{tr("progressEarnHelp")}</td><td>+5</td></tr><tr><td>{tr("progressEarnRequest")}</td><td>+3</td></tr><tr><td>{tr("progressEarnApplication")}</td><td>+3</td></tr><tr><td>{tr("progressEarnProfile")}</td><td>+10</td></tr></tbody></table></div></section>
+    </>
+  );
 }

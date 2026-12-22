@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import { LanguageProvider } from "./LanguageContext";
 
 // Initialize theme before React renders to avoid a flash of incorrect theme
 (function initializeTheme() {
@@ -27,6 +28,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <React.StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </React.StrictMode>,
 );

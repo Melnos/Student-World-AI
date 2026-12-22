@@ -55,6 +55,19 @@
 .langue-settings .seg button.on { background: var(--forest); color: #fff; }
 
 
+/* Tree view styles for progress */
+.tree-view { display: flex; flex-direction: column; gap: 20px; }
+.branch { display: flex; flex-direction: column; gap: 8px; position: relative; padding-left: 30px; }
+.branch h3 { margin: 0; font-size: 14px; color: var(--forest); }
+.connector { position: absolute; left: 20px; top: 20px; width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+.down-connector { position: absolute; left: 25px; top: 30px; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 5px solid var(--border); }
+.node-wrap { display: flex; align-items: center; gap: 8px; }
+.node { min-width: 100px; }
+.node.on { color: var(--forest); }
+.node.lock { color: var(--muted); }
+.node-label { font-size: 12px; color: var(--muted); }
+.node-label.on { color: var(--forest); }
+
 * { box-sizing: border-box; }
 body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--paper); }
 button, input, select, textarea { font: inherit; }
@@ -318,6 +331,7 @@ h1, h2 { color: var(--forest); font-family: "Baskervville", Georgia, serif; font
 .node-three { bottom: 15%; left: 24%; }
 .welcome-form-wrap { display: grid; min-height: 100vh; place-items: center; padding: 35px 28px; }
 .welcome-form { width: min(100%, 410px); }
+.welcome-form > .lp-language-switch { width: fit-content; margin: 0 0 16px auto; }
 .welcome-form h2 { margin: 0 0 7px; font-size: 34px; line-height: 1.1; }
 .welcome-form > .muted { margin-bottom: 24px; }
 .welcome-form .button-primary { width: 100%; min-height: 47px; }
@@ -1233,13 +1247,19 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 18px 0; }
 .branch { display: grid; justify-items: center; align-content: start; gap: 0; padding: 14px 8px; background: var(--surface-soft); border-radius: 18px; animation: tileIn .6s cubic-bezier(.2, .8, .2, 1) both; }
 .branch h3 { margin: 0 0 12px; font-size: 13px; text-align: center; text-transform: uppercase; letter-spacing: .05em; color: #526459; }
-.node-wrap { display: grid; justify-items: center; }
-.link { width: 4px; height: 26px; background: var(--border); border-radius: 2px; transition: background .6s; }
-.link.on { background: var(--orange); }
+/* Tree view styles for progress */
+.tree-view { display: flex; flex-direction: column; gap: 20px; }
+.branch { display: flex; flex-direction: column; gap: 8px; position: relative; padding-left: 30px; }
+.branch h3 { margin: 0; font-size: 14px; color: var(--forest); }
+.branch-nodes { display: flex; flex-wrap: wrap; gap: 12px; }
+.node-item { display: flex; align-items: center; gap: 8px; position: relative; }
+.branch-connector { width: 20px; height: 2px; background: var(--border); }
+.branch-connector.on { background: var(--orange); }
 .node { display: grid; width: 54px; height: 54px; place-items: center; color: #9aa59d; background: #fff; border: 3px solid var(--border); border-radius: 16px; cursor: pointer; transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), box-shadow .3s; }
 .node:hover { transform: scale(1.12) rotate(-4deg); }
 .node.on { color: #291006; background: var(--orange); border-color: #ffb599; box-shadow: 0 0 0 6px rgb(255 123 71 / 18%); }
-.node-label { margin-top: 4px; font-size: 12px; font-weight: 900; text-align: center; }
+.node-label { font-size: 11px; font-weight: 700; color: var(--muted); }
+.node-item { flex-direction: column; align-items: center; gap: 4px; }
 @media (max-width: 720px) { .level-hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } .level-numbers { justify-content: center; } }
 .advancement { position: fixed; z-index: 200; top: 18px; right: 18px; display: flex; align-items: center; gap: 14px; min-width: 280px; padding: 12px 18px 12px 12px; color: #fff; background: #2b2b2b; border: 3px solid #5a5a5a; border-radius: 6px; box-shadow: 0 18px 40px rgb(0 0 0 / 35%); animation: advIn .55s cubic-bezier(.2, .9, .3, 1.2) both, advOut .5s ease 4.6s forwards; }
 .advancement small { display: block; color: #ffd75e; font-weight: 900; }

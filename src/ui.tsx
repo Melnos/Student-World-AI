@@ -61,11 +61,11 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     </div>
   );
 }
-export function dateLabel(value: string): string {
-  if (!value) return "Date à préciser";
+export function dateLabel(value: string, language: "en" | "fr" = "fr"): string {
+  if (!value) return language === "en" ? "Date not specified" : "Date à préciser";
   const d = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
-  if (Number.isNaN(d.getTime())) return "Date invalide";
-  return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(d);
+  if (Number.isNaN(d.getTime())) return language === "en" ? "Invalid date" : "Date invalide";
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(d);
 }
 export function download(name: string, content: string, mime: string): void {
   const a = document.createElement("a");

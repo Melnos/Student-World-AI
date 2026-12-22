@@ -45,9 +45,9 @@ export const SPECIALTIES: Record<string, string[]> = {
   "Lettres, langues et linguistique": ["Langues étrangères", "Traduction", "Littérature", "Linguistique"],
 };
 
-export function countryNames(): string[] {
+export function countryNames(language: "en" | "fr" = "fr"): string[] {
   try {
-    const names = new Intl.DisplayNames(["fr"], { type: "region" });
+    const names = new Intl.DisplayNames([language], { type: "region" });
     const out = new Set<string>();
     for (let a = 65; a <= 90; a++) {
       for (let b = 65; b <= 90; b++) {
@@ -56,7 +56,7 @@ export function countryNames(): string[] {
         if (label && label !== code) out.add(label);
       }
     }
-    return Array.from(out).sort((x, y) => x.localeCompare(y, "fr"));
+    return Array.from(out).sort((x, y) => x.localeCompare(y, language));
   } catch {
     return [];
   }

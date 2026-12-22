@@ -10,11 +10,13 @@ export type Prefs = {
   notifyHelp: boolean; notifyMessages: boolean; notifyOffers: boolean; achievementToasts: boolean;
   theme: "clair" | "sombre"; reduceMotion: boolean;
   uiLang: "en" | "fr";
+  mobileNav: PageId[];
 };
 export const defaultPrefs: Prefs = {
   showEmail: false, showPhone: false, profileVisible: true, sharePresence: false,
   notifyHelp: true, notifyMessages: true, notifyOffers: true, achievementToasts: true, theme: "clair", reduceMotion: false,
   uiLang: "en",
+  mobileNav: ["tableau-de-bord", "opportunites", "bibliotheque", "communaute", "messages"],
 };
 export const prefsOf = (a: Account): Prefs => ({ ...defaultPrefs, ...(a.prefs ?? {}) });
 
@@ -215,7 +217,7 @@ export function statsFor(shared: Shared, account: Account, applications = 0): St
   };
 }
 export function totalPoints(s: Stats): number {
-  return s.deposits * 10 + s.projects * 20 + s.projectFiles * 2 + s.posts * 5 + s.helps * 10 + Math.min(s.messages, 50) + s.applications * 5 + (s.profileComplete ? 20 : 0);
+  return s.deposits * 5 + s.projects * 10 + s.projectFiles * 1 + s.posts * 3 + s.helps * 5 + Math.min(s.messages, 25) + s.applications * 3 + (s.profileComplete ? 10 : 0);
 }
 export type Achievement = { id: string; branch: string; title: string; text: string; icon: string; test: (s: Stats) => boolean };
 export const ACHIEVEMENTS: Achievement[] = [
