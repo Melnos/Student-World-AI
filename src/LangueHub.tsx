@@ -1,5 +1,15 @@
-import type { PageId } from "./types";
-export default function LangueHub({ navigate }: { navigate: (page: PageId) => void }) {
+import type { AppData, PageId } from "./types";
+import { Sym } from "./ui";
+
+export default function LangueHub({ 
+  data, 
+  updateData, 
+  navigate 
+}: { 
+  data: AppData; 
+  updateData: (update: (current: AppData) => AppData) => void;
+  navigate: (page: PageId) => void 
+}) {
   const langues = [
     { code: "en", nom: "Anglais", drapeau: "🇬🇧", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
     { code: "ja", nom: "Japonais", drapeau: "🇯🇵", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
@@ -7,12 +17,31 @@ export default function LangueHub({ navigate }: { navigate: (page: PageId) => vo
     { code: "de", nom: "Allemand", drapeau: "🇩🇪", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
     { code: "es", nom: "Espagnol", drapeau: "🇪🇸", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
     { code: "fr", nom: "Français", drapeau: "🇫🇷", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
+    { code: "zh", nom: "Chinois", drapeau: "🇨🇳", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
+    { code: "ar", nom: "Arabe", drapeau: "🇸🇦", niveaux: ["Débutant", "Intermédiaire", "Avancé"] },
   ];
 
-  const languesApprentissage = [
-    { code: "fr", nom: "Français" },
-    { code: "en", nom: "Anglais" },
+  const languesReference = [
+    { code: "fr", nom: "Français", drapeau: "🇫🇷" },
+    { code: "en", nom: "Anglais", drapeau: "🇬🇧" },
   ];
+
+  const { referenceLanguage, targetLanguage, progress } = data.languageLearning;
+
+  const setReferenceLanguage = (code: string) => {
+    updateData(prev => ({
+      ...prev,
+      languageLearning: { ...prev.languageLearning, referenceLanguage: code }
+    }));
+  };
+
+  const startLearning = (code: string) => {
+    updateData(prev => ({
+      ...prev,
+      languageLearning: { ...prev.languageLearning, targetLanguage: code }
+    }));
+    navigate("lecon-langue");
+  };
 
   return (
     <div className="langue-hub">
@@ -25,11 +54,17 @@ export default function LangueHub({ navigate }: { navigate: (page: PageId) => vo
       </div>
 
       <section className="card langue-selector">
-        <p className="eyebrow">Langue de référence</p>
+        <p className="eyebrow">Ma langue de référence</p>
         <div className="langue-grid">
-          {languesApprentissage.map((l) => (
-            <button key={l.code} type="button" className="langue-chip">
-              <span>{l.code === "fr" ? "🇫🇷" : "🇬🇧"}</span> {l.nom}
+          {languesReference.map((l) => (
+            <button 
+              key={l.code} 
+              type="button" 
+              className={`langue-chip ${referenceLanguage === l.code ? "on" : ""}`}
+              onClick={() => setReferenceLanguage(l.code)}
+            >
+              <span>{l.drapeau}</span> {l.nom}
+              {referenceLanguage === l.code && <Sym>check_circle</Sym>}
             </button>
           ))}
         </div>
@@ -37,18 +72,27 @@ export default function LangueHub({ navigate }: { navigate: (page: PageId) => vo
 
       <section className="card langues-liste">
         <div className="section-title-row">
-          <div><p className="eyebrow">Langues disponibles</p><h2>Disponibles aujourd’hui</h2></div>
+          <div>
+            <p className="eyebrow">Langues disponibles</p>
+            <h2>Disponibles aujourd’hui</h2>
+          </div>
         </div>
         <div className="langue-grid">
           {langues.map((l) => (
-            <article key={l.code} className="langue-card">
+            <article key={l.code} className={`langue-card ${targetLanguage === l.code ? "active-learning" : ""}`}>
               <div className="langue-header">
                 <span className="langue-drapeau">{l.drapeau}</span>
                 <div>
                   <strong>{l.nom}</strong>
                   <p className="muted">{l.niveaux.length} niveaux disponibles</p>
                 </div>
-                          <button type="button" className="langue-start" onClick={() => navigate("apprentissage-langues" as any)}>Commencer</button>
+                <button 
+                  type="button" 
+                  className="langue-start" 
+                  onClick={() => startLearning(l.code)}
+                >
+                  {targetLanguage === l.code ? "Continuer" : "Commencer"}
+                </button>
               </div>
               <div className="langue-niveaux">
                 {l.niveaux.map((niveau) => (
@@ -63,7 +107,24 @@ export default function LangueHub({ navigate }: { navigate: (page: PageId) => vo
       <section className="card langue-progression">
         <p className="eyebrow">Ta progression</p>
         <h2>Bienvenue sur l’espace langues</h2>
-        <p className="muted">Sélectionne une langue ci-dessus pour commencer à suivre tes leçons et ta progression.</p>
+        {progress.length > 0 ? (
+          <div className="progress-list">
+            {progress.map(p => (
+              <div key={p.languageCode} className="progress-item">
+                <div className="progress-info">
+                  <strong>{langues.find(l => l.code === p.languageCode)?.nom}</strong>
+                  <span>{p.level}</span>
+                </div>
+                <div className="progress-bar-bg">
+                  <div className="progress-bar-fill" style={{ width: `${(p.lessonsCompleted / p.totalLessons) * 100}%` }}></div>
+                </div>
+                <p className="muted">{p.lessonsCompleted} / {p.totalLessons} leçons terminées</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Sélectionne une langue ci-dessus pour commencer à suivre tes leçons et ta progression.</p>
+        )}
       </section>
     </div>
   );

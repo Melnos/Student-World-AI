@@ -36,6 +36,10 @@ export const emptyAppData: AppData = {
     darkMode: false,
   },
   readNotificationIds: [],
+  languageLearning: {
+    referenceLanguage: "fr",
+    progress: [],
+  },
 };
 
 export function loadAppData(accountId: string): { data: AppData; error: string | null } {

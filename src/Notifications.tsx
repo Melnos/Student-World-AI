@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { postVisible } from "./Entraide";
 import { prefsOf } from "./accounts";
 import type { Account, Shared } from "./accounts";
@@ -11,12 +11,53 @@ type Item = { id: string; at: string; icon: string; title: string; text: string;
 const key = (id: string) => `student-world-ai.notifread.${id}`;
 const DAY = 864e5;
 
+// Play custom notification sound using Web Audio API
+function playNotificationSound() {
+  try {
+    const AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.15); // A5
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {
+    // Audio context not allowed or supported
+  }
+}
+
 export default function StudentNotifications({ account, shared, data, onNavigate }: { account: Account; shared: Shared; data: AppData; onNavigate: (p: PageId, ctx?: string) => void }) {
   const { language } = useLanguage();
   const tr = (key: string) => t(key, language);
   const prefs = prefsOf(account);
   const field = account.student?.field ?? "";
   const [read, setRead] = useState<string[]>(() => { try { return JSON.parse(window.localStorage.getItem(key(account.id)) ?? "[]") as string[]; } catch { return []; } });
+
+  // Request browser notification permission periodically / on mount
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        const timer = setTimeout(() => {
+          Notification.requestPermission().then((perm) => {
+            if (perm === "granted") {
+              new Notification("Student World AI", {
+                body: tr("notifPermissionGranted") || "Notifications activées avec succès !",
+              });
+            }
+          });
+        }, 2000);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [tr]);
+
   const items: Item[] = [];
   if (prefs.notifyOffers) {
     data.applications.forEach((a) => {
@@ -38,13 +79,55 @@ export default function StudentNotifications({ account, shared, data, onNavigate
   }
   items.sort((a, b) => b.at.localeCompare(a.at));
   const unread = items.filter((i) => !read.includes(i.id)).length;
+
+  // Play sound when new unread items appear
+  useEffect(() => {
+    if (unread > 0) {
+      playNotificationSound();
+    }
+  }, [unread]);
+
   function mark(ids: string[]) {
     const next = Array.from(new Set([...read, ...ids]));
     setRead(next);
     try { window.localStorage.setItem(key(account.id), JSON.stringify(next)); } catch { /* ignoré */ }
   }
+
+  function requestPushPermission() {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      Notification.requestPermission().then((perm) => {
+        if (perm === "granted") {
+          new Notification("Student World AI", {
+            body: language === "fr" ? "Merci ! Les notifications sont activées." : "Thank you! Notifications enabled.",
+          });
+        }
+      });
+    }
+  }
+
   return (<>
     <Heading eyebrow={`Student World AI · ${tr("notifications")}`} title={tr("notifications")} description={unread ? tr("notifUnreadCount").replace("{count}", String(unread)) : tr("notifUpToDate")} action={unread ? <Btn kind="secondary" onClick={() => mark(items.map((i) => i.id))}>{tr("notifMarkAllRead")}</Btn> : undefined} />
+    
+    {typeof window !== "undefined" && "Notification" in window && Notification.permission !== "granted" && (
+      <section className="card" style={{ background: "var(--surface-subtle, #f8fafc)", border: "1px dashed var(--border, #cbd5e1)", marginBottom: "1.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: "1rem" }}>
+              {language === "fr" ? "🔔 Active les notifications push" : "🔔 Enable push notifications"}
+            </h3>
+            <p className="muted small" style={{ margin: "0.25rem 0 0 0" }}>
+              {language === "fr"
+                ? "Reçois des alertes sonores et des rappels instantanés même lorsque tu navigues sur d'autres onglets."
+                : "Receive sound alerts and instant reminders even when browsing other tabs."}
+            </p>
+          </div>
+          <Btn kind="primary" onClick={requestPushPermission}>
+            {language === "fr" ? "Activer maintenant" : "Enable now"}
+          </Btn>
+        </div>
+      </section>
+    )}
+
     {items.length ? <div className="record-list">{items.map((i) => (
       <article className={`record-card notif ${read.includes(i.id) ? "" : "unread"}`} key={i.id}>
         <span className="record-icon"><Sym>{i.icon}</Sym></span>

@@ -45,7 +45,8 @@ export type NewPageId =
   | "messages"
   | "organisation-tableau"
   | "chat"
-  | "apprentissage-langues";
+  | "apprentissage-langues"
+  | "lecon-langue";
 
 export type PageId = LegacyPageId | NewPageId;
 
@@ -167,6 +168,14 @@ export type AssistantMessage = {
   attachments?: { name: string; content: string }[];
 };
 
+export type LanguageProgress = {
+  languageCode: string;
+  level: string;
+  lessonsCompleted: number;
+  totalLessons: number;
+  lastPracticed: string;
+};
+
 export type AppData = {
   profile: StudentProfile | null;
   opportunityProposals: OpportunityProposal[];
@@ -182,4 +191,9 @@ export type AppData = {
   organizationProfile: OrganizationProfile | null;
   preferences: AppPreferences;
   readNotificationIds: string[];
+  languageLearning: {
+    referenceLanguage: string;
+    targetLanguage?: string;
+    progress: LanguageProgress[];
+  };
 };

@@ -11,12 +11,14 @@ export type Prefs = {
   theme: "clair" | "sombre"; reduceMotion: boolean;
   uiLang: "en" | "fr";
   mobileNav: PageId[];
+  navOrder: "frequent" | "custom";
 };
 export const defaultPrefs: Prefs = {
   showEmail: false, showPhone: false, profileVisible: true, sharePresence: false,
   notifyHelp: true, notifyMessages: true, notifyOffers: true, achievementToasts: true, theme: "clair", reduceMotion: false,
   uiLang: "en",
   mobileNav: ["tableau-de-bord", "opportunites", "bibliotheque", "communaute", "messages"],
+  navOrder: "frequent",
 };
 export const prefsOf = (a: Account): Prefs => ({ ...defaultPrefs, ...(a.prefs ?? {}) });
 
@@ -72,8 +74,8 @@ export type HelpPost = {
   id: string; authorId: string; authorName: string; authorField: string; title: string; detail: string;
   audience: string[]; projectId?: string | undefined; createdAt: string; helpers: { id: string; name: string; at: string }[]; closed: boolean;
 };
-export type ChatAttachment = { id: string; name: string; contentType: string; size: number; expiresAt: string };
-export type ChatMessage = { id: string; authorId: string; text: string; at: string; attachment?: ChatAttachment };
+export type ChatAttachment = { id: string; name: string; contentType: string; size: number; expiresAt: string; viewOnce?: boolean; viewedBy?: string[] };
+export type ChatMessage = { id: string; authorId: string; text: string; at: string; attachment?: ChatAttachment; readBy?: string[] };
 export type Thread = { id: string; kind: "direct" | "group"; name: string; memberIds: string[]; createdBy: string; createdAt: string; messages: ChatMessage[]; reads: Record<string, string> };
 
 export type Shared = {

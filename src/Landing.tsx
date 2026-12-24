@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import photoUrls from "./photo-list.json";
 import type { PageId } from "./types";
-import { Sym } from "./ui";
+import { SiteLogo, Sym } from "./ui";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
 
@@ -291,12 +291,12 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
 
   return (
     <div className="lp" ref={root}>
-      <div className="lp-curtain" aria-hidden="true"><span className="brand-mark"><Glyph name="auto_awesome" /></span><strong>Student World AI</strong></div>
+      <div className="lp-curtain" aria-hidden="true"><span className="brand-mark"><SiteLogo size={36} /></span><strong>Student World AI</strong></div>
       <div className="lp-top" aria-hidden="true" />
       <div className="lp-cursor" aria-hidden="true">{t("lp_scroll", language)}</div>
       <header className="lp-head">
         <a className="brand" href="#/accueil" onClick={(e) => e.preventDefault()}>
-          <span className="brand-mark"><Glyph name="auto_awesome" /></span><span>Student World AI</span>
+          <span className="brand-mark"><SiteLogo size={36} /></span><span>Student World AI</span>
         </a>
         <nav aria-label="Navigation du site">
           <a href="#fonctionnalites" onClick={goTo("fonctionnalites")}>{t("lp_features", language)}</a>

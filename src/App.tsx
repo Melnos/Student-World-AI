@@ -13,6 +13,7 @@ import type {
 } from "./types";
 import { emptyAppData, loadAppData, saveAppData } from "./storage";
 import { FAMILIES as fields } from "./families";
+import type { Prefs } from "./accounts";
 import { PUBLIC_PAGES, addLog, canAccess, homePage, loadShared, prefsOf, saveShared, unreadCount, watchShared, emptyShared } from "./accounts";
 import type { ReceivedApplication, Report, Shared } from "./accounts";
 import AuthScreen from "./AuthScreens";
@@ -30,6 +31,7 @@ import LibraryHub from "./Library";
 import StudentNotifications from "./Notifications";
 import PeopleSearch from "./People";
 import LangueHub from "./LangueHub";
+import LearningPage from "./LearningPage";
 import { AdvancementToasts, ProgressionPage } from "./Progress";
 import SettingsHub from "./SettingsHub";
 import WorkspaceHub from "./WorkspaceHub";
@@ -38,7 +40,7 @@ import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, M
 import type { AssistantAttachment } from "./assistantFiles";
 import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
 import { firebaseAuth } from "./firebase";
-import { Avatar, CountUp, Sym } from "./ui";
+import { Avatar, CountUp, SiteLogo, Sym } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -74,6 +76,45 @@ const navigation: { title: string; items: { id: PageId; label: string; icon: str
   },
 ];
 
+// Track navigation frequency in localStorage
+const NAV_FREQ_KEY = "nav-frequencies";
+// Initialize with all PageId keys set to 0
+const initNavFrequencies = (): Record<PageId, number> => {
+  const base: Record<PageId, number> = {} as Record<PageId, number>;
+  // Initialize with all known page IDs from navigation groups
+  ;(navigation.flatMap((g) => g.items.map((i) => i.id)) as PageId[]).forEach((id) => {
+    base[id] = 0;
+  });
+  // Also initialize default frequent pages
+  DEFAULT_FREQUENT_PAGES.forEach((id) => {
+    base[id] = (base[id] ?? 0) + 1;
+  });
+  return base;
+};
+function getNavFrequencies(): Record<PageId, number> {
+  if (typeof window === "undefined") return initNavFrequencies();
+  try {
+    const stored = window.localStorage.getItem(NAV_FREQ_KEY);
+    const parsed: Record<PageId, number> = stored ? JSON.parse(stored) : {};
+    // Ensure all pages have a frequency (default to 0)
+    const base = initNavFrequencies();
+    // Merge: base provides defaults, parsed overrides with actual values
+    const result: Record<PageId, number> = { ...base, ...parsed };
+    return result;
+  } catch {
+    return initNavFrequencies();
+  }
+}
+// DEFAULT_FREQUENT_PAGES defines which pages are considered frequently visited by default
+// These are used to initialize the frequency tracking and can be customized in settings
+const DEFAULT_FREQUENT_PAGES: PageId[] = [
+  "tableau-de-bord",
+  "opportunites",
+  "bibliotheque",
+  "calendrier",
+  "espace-travail",
+];
+
 const pageTitleKeys: Partial<Record<PageId, string>> = {
   "tableau-de-bord": "dashboard",
   opportunites: "opportunities",
@@ -91,6 +132,7 @@ const pageTitleKeys: Partial<Record<PageId, string>> = {
   profil: "profile",
   parametres: "settingsTitle",
   "apprentissage-langues": "languages",
+  "lecon-langue": "languages",
   messages: "messages",
 };
 
@@ -397,6 +439,7 @@ function Sidebar({
   badges,
   onNavigate,
   onLeave,
+  prefs,
 }: {
   page: PageId;
   profile: { name: string; field: string };
@@ -404,21 +447,71 @@ function Sidebar({
   badges: Partial<Record<PageId, number>>;
   onNavigate: (page: PageId) => void;
   onLeave: () => void;
+  prefs?: Prefs;
 }) {
   const { language } = useLanguage();
+  const frequencies = getNavFrequencies();
+  const navOrder = (prefs?.navOrder ?? "frequent") as "frequent" | "custom";
+  // Sort navigation items based on preference
+  const allItems = navigation.flatMap((group) =>
+    group.items.map((item) => ({ ...item, groupTitle: group.title }))
+  );
+  
+  let sortedItems: typeof allItems;
+  if (navOrder === "custom") {
+    // Keep original order from navigation groups
+    sortedItems = allItems;
+  } else {
+    // Sort by frequency (most visited first), then by original order for ties
+    sortedItems = allItems.sort((a, b) => {
+      const freqA = frequencies[a.id] ?? 0;
+      const freqB = frequencies[b.id] ?? 0;
+      if (freqB !== freqA) return freqB - freqA; // Most visited first
+      // If same frequency, keep original order (earlier in navigation wins)
+      return 0;
+    });
+  }
+  
+  // Show only top 5 by default, rest are accessible via expand
+  const visibleCount = 5;
+  const visibleItems = sortedItems.slice(0, visibleCount);
+  const hiddenItems = sortedItems.slice(visibleCount);
+  const [expanded, setExpanded] = useState(false);
   return (
     <aside className="sidebar">
       <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
-        <span className="brand-mark"><Icon>✳</Icon></span>
+        <span className="brand-mark"><SiteLogo size={36} /></span>
         <span>Student World AI</span>
       </a>
       <div className="sidebar-caption">{t("studentSpace", language)}</div>
       <nav className="main-nav" aria-label={t("primaryNavigation", language)}>
-        {navigation.map((group) => (
-          <div className="nav-group" key={group.title}>
-            <p className="nav-group-title">{t(group.title, language)}</p>
-            <div className="nav-group-list">
-              {group.items.map((item) => (
+        <div className="nav-header">
+          <p className="nav-group-title">{t("mostVisited", language)}</p>
+          <button
+            className={`nav-toggle ${expanded ? "expanded" : ""}`}
+            onClick={() => setExpanded(!expanded)}
+            aria-label={expanded ? "Réduire la navigation" : "Développer la navigation"}
+          >
+            {expanded ? "▲" : "▼"}
+          </button>
+        </div>
+        <div className="nav-group-list">
+          {visibleItems.map((item) => (
+            <button
+              key={item.id}
+              className={`nav-link ${page === item.id ? "is-active" : ""}`}
+              type="button"
+              aria-current={page === item.id ? "page" : undefined}
+              onClick={() => onNavigate(item.id)}
+            >
+              <Icon>{item.icon}</Icon>
+              <span>{t(item.label, language)}</span>
+              {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
+            </button>
+          ))}
+          {expanded && hiddenItems.length > 0 && (
+            <div className="nav-group-list-more">
+              {hiddenItems.map((item) => (
                 <button
                   key={item.id}
                   className={`nav-link ${page === item.id ? "is-active" : ""}`}
@@ -431,9 +524,12 @@ function Sidebar({
                   {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
                 </button>
               ))}
+              <span className="nav-count">
+                +{sortedItems.length - visibleCount} autres
+              </span>
             </div>
-          </div>
-        ))}
+          )}
+        </div>
       </nav>
       <div className="sidebar-spacer" />
       <div className="sidebar-profile">
@@ -1171,10 +1267,10 @@ function App() {
   return (
     <ThemeProvider>
       <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
-          <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} onNavigate={navigate} onLeave={logoutNow} />
+          <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
           <div className="app-main">
             <header className="app-topbar">
-              <div className="mobile-brand"><span className="brand-mark"><Icon>✳</Icon></span><strong>Student World AI</strong></div>
+              <div className="mobile-brand"><span className="brand-mark"><SiteLogo size={28} /></span><strong>Student World AI</strong></div>
               <span className="topbar-context">{copyTitle}</span>
               <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
               <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
@@ -1197,7 +1293,8 @@ function App() {
               {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
               {page === "communaute" && <HelpHub {...sp} />}
 
-              {page === "apprentissage-langues" && <LangueHub navigate={(page) => navigate(page as PageId)} />}
+              {page === "apprentissage-langues" && <LangueHub data={data} updateData={updateData} navigate={(page) => navigate(page as PageId)} />}
+              {page === "lecon-langue" && <LearningPage data={data} updateData={updateData} navigate={(page) => navigate(page as PageId)} />}
 
               {page === "messages" && <ChatPage {...sp} context={context} />}
               {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} />}

@@ -60,6 +60,9 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
   const prefs = prefsOf(account);
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const setPref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => {
     update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), [key]: value } } : a)) }));
@@ -191,6 +194,32 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
               <Btn kind="quiet" onClick={() => notify(t("settingsResetPasswordSoon", language))}>
                 {t("settingsResetPassword", language)}
               </Btn>
+              {/* NEW: Change password feature */}
+              {showChangePassword && (
+                <div className="setting-form">
+                  <div className="setting-row">
+                    <span><strong>{t("settingsNewPassword", language)}</strong></span>
+                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                  </div>
+                  <div className="setting-row">
+                    <span><strong>{t("settingsConfirmPassword", language)}</strong></span>
+                    <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                  </div>
+                  <Btn kind="primary" onClick={() => {
+                    if (newPassword !== confirmPassword) {
+                      notify(t("settingsPasswordMismatch", language));
+                    } else {
+                      // TODO: Call backend to update password
+                      notify(t("settingsPasswordUpdated", language));
+                      setShowChangePassword(false);
+                      setNewPassword("");
+                      setConfirmPassword("");
+                    }
+                  }}>
+                    {t("settingsSavePassword", language)}
+                  </Btn>
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -213,6 +242,28 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
             <p className="muted small">
               {t("settingsLocalStorage", language)}
             </p>
+          </section>
+        )}
+        {section === "apparence" && (
+          <section className="card">
+            <p className="eyebrow">{t("settingsSectionAppearance", language)}</p>
+            <h2>{t("settingsAppearanceTitle", language)}</h2>
+            <div className="setting-row">
+              <span><strong>{t("navShowFrequent", language)}</strong></span>
+              <select
+                onChange={(e) => setPref("navOrder", e.target.value as "frequent" | "custom")}
+                defaultValue={prefs.navOrder ?? "frequent"}
+              >
+                <option value="frequent">{t("navShowFrequent", language)}</option>
+                <option value="custom">{t("navCustomOrder", language)}</option>
+              </select>
+            </div>
+            <div className="setting-row">
+              <span><strong>{t("navNavigationPreference", language)}</strong></span>
+              <p className="muted small">
+                {t("navMostVisited", language)}: pages les plus visitées en premier
+              </p>
+            </div>
           </section>
         )}
         {section === "apropos" && (

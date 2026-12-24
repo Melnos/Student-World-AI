@@ -4,7 +4,7 @@ import { addLog, type Role, type Shared, homePage, loadShared } from "./accounts
 import { FAMILIES, SPECIALTIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { SocialButtons } from "./social";
-import { Btn, Field, Notice, Sym } from "./ui";
+import { Btn, Field, Notice, SiteLogo, Sym } from "./ui";
 import {
   loginWithEmail,
   loginWithProvider,
@@ -103,7 +103,17 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(signedIn.role));
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authLoginFailed"));
+      let message = tr("authLoginFailed");
+      if (error instanceof Error) {
+        if (error.message.includes("auth/invalid-credential") || error.message.includes("auth/wrong-password") || error.message.includes("auth/user-not-found")) {
+          message = tr("authInvalidCredentials");
+        } else if (error.message.includes("auth/too-many-requests")) {
+          message = tr("authTooManyRequests");
+        } else {
+          message = error.message;
+        }
+      }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -237,7 +247,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     <main className="welcome-screen">
       <section className="welcome-art" aria-label="Student World AI">
         <a className="brand brand-light" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}>
-          <span className="brand-mark"><Sym>auto_awesome</Sym></span><span>Student World AI</span>
+          <span className="brand-mark"><SiteLogo size={36} /></span><span>Student World AI</span>
         </a>
         <div className="welcome-copy">
           <p className="eyebrow eyebrow-light">{tr("authTagline")}</p>

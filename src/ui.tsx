@@ -35,6 +35,23 @@ export function CountUp({ value, duration = 900 }: { value: number; duration?: n
 export function Stat({ label, value, icon, detail }: { label: string; value: number | string; icon: string; detail: string }) {
   return <article className="stat-card"><span className="stat-icon"><Sym>{icon}</Sym></span><span className="stat-label">{label}</span><strong className="stat-value">{typeof value === "number" ? <CountUp value={value} /> : value}</strong><span className="stat-detail">{detail}</span></article>;
 }
+export function SiteLogo({ size = 52 }: { size?: number }) {
+  return (
+    <img
+      src="/src/assets/logo.jpeg"
+      alt="Student World AI"
+      style={{
+        height: `${size}px`,
+        width: "auto",
+        filter: "contrast(1.25) brightness(1.05)",
+        mixBlendMode: "multiply",
+        display: "inline-block",
+        verticalAlign: "middle",
+        objectFit: "contain",
+      }}
+    />
+  );
+}
 export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string | undefined; size?: number }) {
   return photo
     ? <img className="avatar-img" src={photo} alt="" style={{ width: size, height: size }} />

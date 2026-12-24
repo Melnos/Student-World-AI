@@ -64,11 +64,24 @@ class AiProviders {
     if (!providersJson || providersJson.trim() === "") {
       const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
       const apiKey = process.env.OPENAI_API_KEY;
+      const googleApiKey = process.env.GOOGLE_AI_KEY;
+
+      if (googleApiKey) {
+        this.providers.push({
+          key: googleApiKey,
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+          model: process.env.GOOGLE_MODEL || "gemini-1.5-flash"
+        });
+        console.log("Fournisseur Google Gemini configuré via GOOGLE_AI_KEY");
+      }
+
       if (apiKey) {
-        providersJson = JSON.stringify([
-          { apiKey, baseUrl, model: process.env.OPENAI_MODEL || "gpt-4o-mini" }
-        ]);
-        console.log("AI_PROVIDERS_JSON vide → utilisation du fallback OPENAI_BASE_URL/OPENAI_API_KEY");
+        this.providers.push({
+          key: apiKey,
+          baseUrl: baseUrl,
+          model: process.env.OPENAI_MODEL || "gpt-4o-mini"
+        });
+        console.log("Fournisseur OpenAI configuré via OPENAI_API_KEY");
       }
     }
 
@@ -82,24 +95,53 @@ class AiProviders {
           for (const raw of rawArray) {
             const parsed = parseProvider(raw);
             if (parsed && parsed.apiKey && parsed.baseUrl) {
-              // Stocker la clé séparément pour ne pas la logger
               this.providers.push({
                 key: parsed.apiKey,
                 baseUrl: parsed.baseUrl,
                 model: parsed.model || "gpt-4o-mini",
-                // On ne stocke pas la clé en clair dans le logging
               });
               console.log(`Fournisseur IA ajouté : ${parsed.baseUrl} (modèle: ${parsed.model})`);
             } else {
               console.warn("Fournisseur IA ignoré : clé ou URL manquante");
             }
           }
-        } else {
-          console.error("AI_PROVIDERS_JSON doit être un tableau JSON d'objets fournisseurs");
         }
       } catch (e) {
         console.error("Erreur lors du parsing de AI_PROVIDERS_JSON :", e.message);
       }
+    }
+
+    // Fallback ou variables individuelles (Google AI Studio, Grok/xAI, OpenAI)
+    const googleApiKey = process.env.GOOGLE_AI_KEY;
+    const grokApiKey = process.env.GROK_API_KEY;
+    const apiKey = process.env.OPENAI_API_KEY;
+    const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+
+    if (googleApiKey) {
+      this.providers.push({
+        key: googleApiKey,
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+        model: process.env.GOOGLE_MODEL || "gemini-1.5-flash"
+      });
+      console.log("Fournisseur Google AI Studio (Gemini) configuré");
+    }
+
+    if (grokApiKey) {
+      this.providers.push({
+        key: grokApiKey,
+        baseUrl: "https://api.x.ai/v1",
+        model: process.env.GROK_MODEL || "grok-beta"
+      });
+      console.log("Fournisseur Grok (xAI) configuré");
+    }
+
+    if (apiKey && this.providers.length === 0) {
+      this.providers.push({
+        key: apiKey,
+        baseUrl: baseUrl,
+        model: process.env.OPENAI_MODEL || "gpt-4o-mini"
+      });
+      console.log("Fournisseur OpenAI configuré");
     }
 
     if (this.providers.length === 0) {
@@ -107,7 +149,6 @@ class AiProviders {
     } else {
       console.log(` ${this.providers.length} fournisseur(s) IA configuré(s)`);
     }
-  }
 
   /**
    * Obtenir le fournisseur actuel (round-robin)
