@@ -1,0 +1,32 @@
+[
+    {
+        "id": "accueil",
+        "path": "/#/accueil",
+        "name": "Accueil"
+    },
+    {
+        "id": "connexion",
+        "path": "/#/connexion",
+        "name": "Connexion"
+    },
+    {
+        "id": "inscription",
+        "path": "/#/inscription",
+        "name": "Inscription"
+    },
+    {
+        "id": "mot-de-passe-oublie",
+        "path": "/#/mot-de-passe-oublie",
+        "name": "Mot de passe oublié"
+    },
+    {
+        "id": "reinitialisation",
+        "path": "/#/reinitialisation",
+        "name": "Réinitialisation"
+    },
+    {
+        "id": "verification-email",
+        "path": "/#/verification-email",
+        "name": "Vérification email"
+    }
+]

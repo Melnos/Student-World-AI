@@ -1,0 +1,16 @@
+[
+  {
+    "page": "accueil",
+    "issue": "Espace vide important sous le Hero",
+    "component": "lp-stage",
+    "cause": "Hauteur fixée à 100vh sur mobile alors que les éléments visuels sont masqués.",
+    "recommendation": "Passer à min-height: 100vh"
+  },
+  {
+    "page": "accueil",
+    "issue": "Éléments visuels masqués sur mobile",
+    "component": "lp-3d, lp-blob",
+    "cause": "CSS display: none !important for mobile.",
+    "recommendation": "Afficher une version simplifiée ou réduite."
+  }
+]

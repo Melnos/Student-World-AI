@@ -480,7 +480,7 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
-        <span className="brand-mark"><SiteLogo size={36} /></span>
+        <span className="brand-mark"><SiteLogo /></span>
         <span>Student World AI</span>
       </a>
       <div className="sidebar-caption">{t("studentSpace", language)}</div>
@@ -1270,7 +1270,7 @@ function App() {
           <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
           <div className="app-main">
             <header className="app-topbar">
-              <div className="mobile-brand"><span className="brand-mark"><SiteLogo size={28} /></span><strong>Student World AI</strong></div>
+              <div className="mobile-brand"><span className="brand-mark"><SiteLogo /></span><strong>Student World AI</strong></div>
               <span className="topbar-context">{copyTitle}</span>
               <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
               <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>

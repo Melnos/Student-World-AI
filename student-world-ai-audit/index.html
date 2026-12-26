@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Rapport d'Audit Student World AI</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+        img { max-width: 100%; border: 1px solid #ccc; }
+        .page { margin-bottom: 40px; }
+    </style>
+</head>
+<body>
+    <h1>Rapport d'Audit Visuel - Student World AI</h1>
+    <div id="content"></div>
+    <script>
+        fetch('routes.json').then(r => r.json()).then(routes => {
+            const content = document.getElementById('content');
+            routes.forEach(route => {
+                const div = document.createElement('div');
+                div.className = 'page';
+                div.innerHTML = `<h2>${route.name}</h2><div class="grid"></div>`;
+                content.appendChild(div);
+            });
+        });
+    </script>
+</body>
+</html>

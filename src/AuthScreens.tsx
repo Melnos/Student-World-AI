@@ -247,7 +247,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     <main className="welcome-screen">
       <section className="welcome-art" aria-label="Student World AI">
         <a className="brand brand-light" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}>
-          <span className="brand-mark"><SiteLogo size={36} /></span><span>Student World AI</span>
+          <span className="brand-mark"><SiteLogo /></span><span>Student World AI</span>
         </a>
         <div className="welcome-copy">
           <p className="eyebrow eyebrow-light">{tr("authTagline")}</p>
