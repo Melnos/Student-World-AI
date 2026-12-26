@@ -211,11 +211,23 @@ function prepareSharedChanges(previous, incoming, auth) {
           if (updated.authorId !== message.authorId || updated.at !== message.at) return false;
           continue;
         }
-        if (
-          message.attachment?.viewOnce &&
-          sameValue({ ...message, attachment: { ...message.attachment, expiresAt: "" } }, { ...updated, attachment: { ...updated.attachment, expiresAt: "" } })
-        ) {
-          continue;
+        if (message.viewOnce || message.attachment?.viewOnce) {
+          const oldViewed = Array.isArray(message.viewedBy) ? message.viewedBy : [];
+          const nextViewed = Array.isArray(updated.viewedBy) ? updated.viewedBy : [];
+          const addedOnlySelf =
+            oldViewed.every((id) => nextViewed.includes(id)) &&
+            nextViewed.every((id) => id === uid || oldViewed.includes(id));
+          const oldAtt = message.attachment ? { ...message.attachment, expiresAt: "" } : undefined;
+          const nextAtt = updated.attachment ? { ...updated.attachment, expiresAt: "" } : undefined;
+          if (
+            addedOnlySelf &&
+            sameValue(
+              { ...message, viewedBy: [], attachment: oldAtt },
+              { ...updated, viewedBy: [], attachment: nextAtt },
+            )
+          ) {
+            continue;
+          }
         }
         return false;
       }

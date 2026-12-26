@@ -64,7 +64,7 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
   const caption = t(org ? "organizationSpace" : account.role === "superadmin" ? "superAdministration" : "admin", language);
   const pageTitle = rolePageTitleKeys[page] ? t(rolePageTitleKeys[page] as string, language) : title;
   return (
-    <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+    <div className={`app-shell role-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
       <aside className="sidebar">
         <a className="brand" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}><span className="brand-mark"><SiteLogo size={32} /></span><span>Student World AI</span></a>
         <div className="sidebar-caption">{caption}</div>

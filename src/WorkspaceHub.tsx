@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { addLog, makeId } from "./accounts";
-import type { HelpPost, Project, ProjectFile } from "./accounts";
+import { addLog, makeId, prefsOf } from "./accounts";
+import type { HelpPost, LibraryItem, Project, ProjectFile } from "./accounts";
 import { getBlob, gunzip, gzip, putBlob, removeBlob, saveBlob, sizeLabel } from "./blobs";
 import { FAMILIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
 import { AudiencePicker } from "./Entraide";
+import { LibraryReaderModal } from "./Library";
 import { Badge, Btn, Empty, Field, Heading, Modal, Notice, Sym, dateLabel } from "./ui";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -16,15 +17,18 @@ const projectLink = (id: string) => `${window.location.origin}${window.location.
 export default function WorkspaceHub({ account, shared, update, notify, onNavigate, context }: SpaceProps & { context: string }) {
   const { language } = useLanguage();
   const tr = (key: string) => t(key, language);
-  const [tab, setTab] = useState<"mine" | "public">("mine");
+  const [tab, setTab] = useState<"mine" | "public" | "saved">("mine");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState("");
   const [help, setHelp] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [audience, setAudience] = useState<string[]>([]);
+  const [readingItem, setReadingItem] = useState<LibraryItem | null>(null);
   const project = shared.projects.find((p) => p.id === context) ?? null;
   const mine = shared.projects.filter((p) => p.ownerId === account.id);
   const pub = shared.projects.filter((p) => p.visibility === "Public" && p.ownerId !== account.id);
+  const savedIds = prefsOf(account).savedLibraryIds ?? [];
+  const savedBooks = shared.library.filter((item) => savedIds.includes(item.id));
   const visibilityLabel = (visibility: Project["visibility"]) => tr(visibility === "Public" ? "workspacePublic" : "workspacePrivate");
   const fieldLabel = (field: string) => {
     const index = FAMILIES.indexOf(field);
@@ -73,6 +77,16 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
     setConfirmDelete(false);
     onNavigate("espace-travail");
   }
+  async function removeSavedBook(item: LibraryItem) {
+    await removeBlob(`savedlib:${item.id}`);
+    update((s) => ({
+      ...s,
+      accounts: s.accounts.map((a) =>
+        a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), savedLibraryIds: savedIds.filter((id) => id !== item.id) } } : a,
+      ),
+    }));
+    notify("Document retiré de ta bibliothèque.");
+  }
   function toggleVisibility(p: Project) {
     update((s) => ({ ...s, projects: s.projects.map((x) => (x.id === p.id ? { ...x, visibility: x.visibility === "Public" ? "Privé" : "Public" } : x)) }));
   }
@@ -83,8 +97,11 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const post: HelpPost = { id: makeId(), authorId: account.id, authorName: account.name, authorField: account.student?.field ?? "", title: String(f.get("title") ?? "").trim(), detail: String(f.get("detail") ?? "").trim(), audience, projectId: p.id, createdAt: new Date().toISOString(), helpers: [], closed: false };
-    if (p.visibility === "Privé") update((s) => ({ ...s, projects: s.projects.map((x) => (x.id === p.id ? { ...x, visibility: "Public" } : x)) }));
-    update((s) => addLog({ ...s, posts: [post, ...s.posts] }, account.email, `Demande d’aide sur le projet ${p.name}`));
+    update((s) => addLog({
+      ...s,
+      projects: p.visibility === "Privé" ? s.projects.map((x) => (x.id === p.id ? { ...x, visibility: "Public" } : x)) : s.projects,
+      posts: [post, ...s.posts],
+    }, account.email, `Demande d’aide sur le projet ${p.name}`));
     setHelp(false); notify(tr("workspaceHelpSent"));
     onNavigate("communaute");
   }
@@ -125,12 +142,62 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
   const list = tab === "mine" ? mine : pub;
   return (<>
     <Heading eyebrow={`Student World AI · ${tr("workspaceTitle")}`} title={tr("workspaceTitle")} description={tr("workspaceDescription")} action={<Btn onClick={() => setCreating(true)}>{tr("workspaceNewProject")}</Btn>} />
-    <div className="filter-row"><button type="button" className={`chip-button ${tab === "mine" ? "on" : ""}`} onClick={() => setTab("mine")}>{tr("workspaceMyProjects")} ({mine.length})</button><button type="button" className={`chip-button ${tab === "public" ? "on" : ""}`} onClick={() => setTab("public")}>{tr("workspacePublicProjects")} ({pub.length})</button></div>
-    {list.length ? <div className="project-grid">{list.map((p, i) => (
-      <button type="button" key={p.id} className="project-card" style={{ animationDelay: `${i * 50}ms` }} onClick={() => onNavigate("espace-travail", p.id)}>
-        <span className="category-icon"><Sym>folder_special</Sym></span><strong>{p.name}</strong><p>{p.description || tr("workspaceNoDescription")}</p>
-        <small>{tr("workspaceFileCount").replace("{count}", String(p.files.length))} · {visibilityLabel(p.visibility)}{tab === "public" ? ` · ${p.ownerName}` : ""}</small></button>))}</div>
-      : <section className="card"><Empty icon="folder_special" title={tab === "mine" ? tr("workspaceNoProjects") : tr("workspaceNoPublicProjects")} text={tab === "mine" ? tr("workspaceCreateOrImport") : tr("workspacePublicProjectsEmpty")} action={tab === "mine" ? <Btn onClick={() => setCreating(true)}>{tr("workspaceNewProject")}</Btn> : undefined} /></section>}
+    <div className="filter-row">
+      <button type="button" className={`chip-button ${tab === "mine" ? "on" : ""}`} onClick={() => setTab("mine")}>{tr("workspaceMyProjects")} ({mine.length})</button>
+      <button type="button" className={`chip-button ${tab === "public" ? "on" : ""}`} onClick={() => setTab("public")}>{tr("workspacePublicProjects")} ({pub.length})</button>
+      <button type="button" className={`chip-button ${tab === "saved" ? "on" : ""}`} onClick={() => setTab("saved")}>Bibliothèque ({savedBooks.length})</button>
+    </div>
+
+    {tab === "saved" ? (
+      <section className="card">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">Lecture protégée dans ton espace</p>
+            <h2>Bibliothèque enregistrée</h2>
+          </div>
+          <Btn kind="secondary" onClick={() => onNavigate("bibliotheque")}>Explorer la bibliothèque</Btn>
+        </div>
+        {savedBooks.length ? (
+          <div className="record-list">
+            {savedBooks.map((item) => (
+              <article className="record-card" key={item.id}>
+                <span className="record-icon"><Sym>auto_stories</Sym></span>
+                <div className="record-details">
+                  <h3>{item.title}</h3>
+                  <p>{item.author} · {item.depositorName} · {sizeLabel(item.fileSize)}</p>
+                  {item.description && <p className="muted small">{item.description}</p>}
+                </div>
+                <div className="record-actions">
+                  <Btn onClick={() => setReadingItem(item)}>Lire</Btn>
+                  <Btn kind="quiet" onClick={() => { void removeSavedBook(item); }}>Retirer</Btn>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <Empty
+            icon="auto_stories"
+            title="Aucun document enregistré"
+            text="Va dans la Bibliothèque et clique sur « Enregistrer dans mon espace » pour lire tes livres ici, même hors connexion."
+            action={<Btn onClick={() => onNavigate("bibliotheque")}>Ouvrir la bibliothèque</Btn>}
+          />
+        )}
+      </section>
+    ) : list.length ? (
+      <div className="project-grid">
+        {list.map((p, i) => (
+          <button type="button" key={p.id} className="project-card" style={{ animationDelay: `${i * 50}ms` }} onClick={() => onNavigate("espace-travail", p.id)}>
+            <span className="category-icon"><Sym>folder_special</Sym></span><strong>{p.name}</strong><p>{p.description || tr("workspaceNoDescription")}</p>
+            <small>{tr("workspaceFileCount").replace("{count}", String(p.files.length))} · {visibilityLabel(p.visibility)}{tab === "public" ? ` · ${p.ownerName}` : ""}</small>
+          </button>
+        ))}
+      </div>
+    ) : (
+      <section className="card"><Empty icon="folder_special" title={tab === "mine" ? tr("workspaceNoProjects") : tr("workspaceNoPublicProjects")} text={tab === "mine" ? tr("workspaceCreateOrImport") : tr("workspacePublicProjectsEmpty")} action={tab === "mine" ? <Btn onClick={() => setCreating(true)}>{tr("workspaceNewProject")}</Btn> : undefined} /></section>
+    )}
+
+    {readingItem && <LibraryReaderModal item={readingItem} account={account} onClose={() => setReadingItem(null)} />}
+
     {creating && <Modal title={tr("workspaceNewProject")} onClose={() => setCreating(false)}>
       <form className="form-stack" onSubmit={(e) => void create(e)}>
         <Field label={tr("workspaceProjectName")}><input name="name" required maxLength={100} /></Field>
@@ -141,3 +208,4 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
     <Notice>{tr("workspaceLocalStorageNotice")}</Notice>
   </>);
 }
+

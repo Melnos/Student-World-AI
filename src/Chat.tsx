@@ -22,6 +22,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
+  const [viewOnceModal, setViewOnceModal] = useState<{ text: string; attachment?: ChatAttachment; url?: string; authorName: string; at: string; messageId: string; threadId: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const mine = shared.threads.filter((t) => t.memberIds.includes(account.id)).sort((a, b) => (b.messages.at(-1)?.at ?? b.createdAt).localeCompare(a.messages.at(-1)?.at ?? a.createdAt));
   const open = mine.find((t) => t.id === openId) ?? null;
@@ -72,7 +73,15 @@ export default function ChatPage({ account, shared, update, notify, context, onN
         const upload = await backendRequest<{ expiresAt: string }>("/api/chat/attachments/upload", formData);
         attachment = { id: messageId, name: selectedFile.name, contentType: selectedFile.type || "application/octet-stream", size: selectedFile.size, expiresAt: upload.expiresAt, viewOnce };
       }
-      const message: ChatMessage = { id: messageId, authorId: account.id, text, at: now, ...(attachment ? { attachment } : {}), readBy: [] };
+      const message: ChatMessage = {
+        id: messageId,
+        authorId: account.id,
+        text,
+        at: now,
+        ...(attachment ? { attachment } : {}),
+        ...(viewOnce ? { viewOnce: true, viewedBy: [] } : {}),
+        readBy: [],
+      };
       update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === open.id ? { ...t, messages: [...t.messages, message], reads: { ...t.reads, [account.id]: now } } : t)) }));
       form.reset();
       setSelectedFile(null);
@@ -94,12 +103,85 @@ export default function ChatPage({ account, shared, update, notify, context, onN
     try {
       const result = await backendRequest<{ url: string }>(`/api/chat/attachments/${encodeURIComponent(threadId)}/${encodeURIComponent(message.id)}/download-url`);
       setAttachmentUrls((current) => ({ ...current, [message.id]: result.url }));
-      if (attachment.viewOnce) {
-        update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, messages: t.messages.map((m) => m.id === message.id && m.attachment ? { ...m, attachment: { ...m.attachment, expiresAt: new Date(0).toISOString() } } : m) } : t)) }));
-      }
+      return result.url;
     } catch (error) {
       notify(error instanceof Error ? error.message : "Cette pièce jointe n’a pas pu être ouverte.");
+      return undefined;
     }
+  }
+
+  async function openViewOnceMessage(threadId: string, message: ChatMessage) {
+    const isSender = message.authorId === account.id;
+    const alreadyViewed = (message.viewedBy ?? []).includes(account.id);
+    if (isSender) {
+      notify("Tu ne peux pas ouvrir ton propre message à vue unique.");
+      return;
+    }
+    if (alreadyViewed) {
+      notify("Ce message à vue unique a déjà été ouvert.");
+      return;
+    }
+    let resolvedUrl: string | undefined;
+    if (message.attachment) {
+      if (Date.parse(message.attachment.expiresAt) <= Date.now()) {
+        notify("Cette pièce jointe à vue unique a expiré.");
+        return;
+      }
+      resolvedUrl = await openAttachment(threadId, message);
+      if (!resolvedUrl && !message.text) return;
+    }
+    // Capture a local snapshot so the recipient can read it comfortably inside the modal
+    setViewOnceModal({
+      text: message.text,
+      ...(message.attachment ? { attachment: message.attachment } : {}),
+      ...(resolvedUrl ? { url: resolvedUrl } : {}),
+      authorName: nameOf(message.authorId),
+      at: message.at,
+      messageId: message.id,
+      threadId,
+    });
+    // Mark as consumed for this recipient immediately so reloading cannot re-open it
+    update((s) => ({
+      ...s,
+      threads: s.threads.map((t) =>
+        t.id === threadId
+          ? {
+              ...t,
+              messages: t.messages.map((m) =>
+                m.id === message.id
+                  ? {
+                      ...m,
+                      viewedBy: Array.from(new Set([...(m.viewedBy ?? []), account.id])),
+                    }
+                  : m,
+              ),
+            }
+          : t,
+      ),
+    }));
+  }
+
+  function closeViewOnceModal() {
+    if (viewOnceModal?.attachment && open && open.kind === "direct") {
+      // In a direct thread, expire the view-once attachment once the recipient closes the modal
+      const { threadId, messageId } = viewOnceModal;
+      update((s) => ({
+        ...s,
+        threads: s.threads.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                messages: t.messages.map((m) =>
+                  m.id === messageId && m.attachment
+                    ? { ...m, attachment: { ...m.attachment, expiresAt: new Date(0).toISOString() } }
+                    : m,
+                ),
+              }
+            : t,
+        ),
+      }));
+    }
+    setViewOnceModal(null);
   }
   function toggleSelect(message: ChatMessage) {
     if (message.authorId !== account.id) return;
@@ -146,9 +228,20 @@ export default function ChatPage({ account, shared, update, notify, context, onN
           {mine.length ? mine.map((t) => {
             const last = t.messages.at(-1); const unread = t.messages.some((m) => m.authorId !== account.id && m.at > (t.reads[account.id] ?? ""));
             return <button type="button" key={t.id} className={`chat-item ${t.id === openId ? "on" : ""}`} onClick={() => setOpenId(t.id)}>
-              <span className="avatar" style={{ width: 38, height: 38, display: 'grid', placeItems: 'center', borderRadius: '10px', background: '#edf3e6', color: 'var(--green)' }}>{t.kind === "group" ? <Sym>groups</Sym> : titleOf(t).slice(0, 1).toUpperCase()}</span>
-              <span className="chat-item-text"><strong>{titleOf(t)}</strong><small>{last ? last.text || (last.attachment ? <><Sym>attach_file</Sym> {last.attachment.name}</> : "") : "Nouvelle conversation"}</small></span>{unread && <i className="dot" aria-label="Non lu" />}</button>;
-          }) : <p className="muted small">Aucune conversation.</p>}
+              <span className="chat-avatar-tile">{t.kind === "group" ? <Sym>groups</Sym> : titleOf(t).slice(0, 1).toUpperCase()}</span>
+              <span className="chat-item-text"><strong>{titleOf(t)}</strong><small>{last ? (last.viewOnce || last.attachment?.viewOnce ? <><span className="vo-badge">1</span> {last.attachment ? "Fichier à vue unique" : "Message à vue unique"}</> : last.text || (last.attachment ? <><Sym>attach_file</Sym> {last.attachment.name}</> : "")) : "Nouvelle conversation"}</small></span>{unread && <i className="dot" aria-label="Non lu" />}</button>;
+          }) : <p className="muted small" style={{ padding: "8px 12px" }}>Aucune conversation ouverte.</p>}
+          {others.length > 0 && !search.trim() && (
+            <div className="chat-quick-contacts">
+              <small className="chat-quick-title">Démarrer un échange</small>
+              {others.slice(0, 5).map((person) => (
+                <button type="button" key={person.id} className="chat-item" onClick={() => startWith(person.id)}>
+                  <Avatar name={person.name} photo={person.photo} size={32} />
+                  <span className="chat-item-text"><strong>{person.name}</strong><small>{roleLabel(person)}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </aside>
       <section className="chat-pane">
@@ -157,11 +250,38 @@ export default function ChatPage({ account, shared, update, notify, context, onN
           <div className="chat-messages">{open.messages.length ? open.messages.map((m) => {
             const attachment = m.attachment;
             const url = attachmentUrls[m.id];
+            const isViewOnce = Boolean(m.viewOnce || attachment?.viewOnce);
+            const isMine = m.authorId === account.id;
+            const viewedBy = m.viewedBy ?? [];
+            const iViewed = viewedBy.includes(account.id);
+            const anyoneViewed = viewedBy.length > 0;
             const expired = attachment ? Date.parse(attachment.expiresAt) <= Date.now() : false;
             const isSelected = selectedMessages.has(m.id);
-            return <div key={m.id} className={`bubble ${m.authorId === account.id ? "me" : ""} ${isSelected ? "selected" : ""}`} onClick={() => toggleSelect(m)}>
-              {open.kind === "group" && m.authorId !== account.id && <small>{nameOf(m.authorId)}</small>}
-              {editingId === m.id ? (
+            return <div key={m.id} className={`bubble ${isMine ? "me" : ""} ${isSelected ? "selected" : ""}`} onClick={() => toggleSelect(m)}>
+              {open.kind === "group" && !isMine && <small>{nameOf(m.authorId)}</small>}
+              {isViewOnce ? (
+                <div className="vo-card-wrap" onClick={(e) => e.stopPropagation()}>
+                  {isMine ? (
+                    <div className={`vo-opened ${anyoneViewed ? "is-consumed" : ""}`}>
+                      <span className="vo-badge">1</span>
+                      <span>{anyoneViewed ? "Ouvert par le destinataire" : (attachment ? "Fichier envoyé en vue unique" : "Message envoyé en vue unique")}</span>
+                    </div>
+                  ) : iViewed || (attachment && expired && !m.text) ? (
+                    <div className="vo-opened is-consumed">
+                      <span className="vo-badge">1</span>
+                      <span>Ouvert · Vue unique expirée</span>
+                    </div>
+                  ) : (
+                    <button type="button" className="vo-card" onClick={() => { void openViewOnceMessage(open.id, m); }}>
+                      <span className="vo-badge">1</span>
+                      <span>
+                        <strong>{attachment ? (attachment.contentType.startsWith("image/") ? "Photo à vue unique" : "Fichier à vue unique") : "Message à vue unique"}</strong>
+                        <small>Appuyer pour ouvrir une seule fois</small>
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : editingId === m.id ? (
                 <div className="edit-box" onClick={(e) => e.stopPropagation()}><textarea value={editValue} onChange={(e) => setEditValue(e.target.value)} maxLength={1000} /><div className="record-actions"><Btn onClick={() => editMessage(m.id, editValue)}>OK</Btn><Btn kind="quiet" onClick={() => { setEditingId(null); setEditValue(""); }}>Annuler</Btn></div></div>
               ) : (
                 <>
@@ -175,25 +295,61 @@ export default function ChatPage({ account, shared, update, notify, context, onN
                 </>
               )}
               <div className="bubble-actions" onClick={(e) => e.stopPropagation()}>
-                {m.authorId === account.id && !editingId && <><button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }}>Modifier</button><button type="button" onClick={() => deleteMessages([m.id])}>Supprimer</button></>}
-                <button type="button" onClick={() => {
-                  if (!navigator.clipboard?.writeText) { notify("Impossible de copier le message."); return; }
-                  void navigator.clipboard.writeText(m.text).then(() => notify("Message copié.")).catch(() => notify("Impossible de copier le message."));
-                }}>Copier</button>
+                {isMine && !editingId && !isViewOnce && <button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }}>Modifier</button>}
+                {isMine && !editingId && <button type="button" onClick={() => deleteMessages([m.id])}>Supprimer</button>}
+                {!isViewOnce && (
+                  <button type="button" onClick={() => {
+                    if (!navigator.clipboard?.writeText) { notify("Impossible de copier le message."); return; }
+                    void navigator.clipboard.writeText(m.text).then(() => notify("Message copié.")).catch(() => notify("Impossible de copier le message."));
+                  }}>Copier</button>
+                )}
               </div>
               <time>{time(m.at)}</time>
             </div>;
           }) : <p className="muted center">Dis bonjour !</p>}<div ref={endRef} /></div>
           {selectedMessages.size > 0 && <div className="chat-toolbar"><Btn onClick={() => deleteMessages(Array.from(selectedMessages))}>Supprimer ({selectedMessages.size})</Btn><Btn onClick={() => setSelectedMessages(new Set())}>Annuler</Btn></div>}
+          {viewOnce && (
+            <div className="chat-viewonce-bar">
+              <span><span className="vo-badge">1</span> Mode vue unique actif — visible une seule fois par le destinataire.</span>
+              <button type="button" onClick={() => setViewOnce(false)} aria-label="Désactiver la vue unique">×</button>
+            </div>
+          )}
           {selectedFile && <div className="chat-file-pending"><span><Sym>attach_file</Sym>{selectedFile.name}</span><label><input type="checkbox" checked={viewOnce} onChange={(e) => setViewOnce(e.target.checked)} /> Vue unique</label><button type="button" onClick={() => { setSelectedFile(null); setViewOnce(false); }} aria-label="Retirer la pièce jointe">×</button></div>}
           <form className="chat-input" onSubmit={(event) => { void send(event); }}>
-            <textarea name="text" placeholder="Écris un message…" aria-label="Message" autoComplete="off" maxLength={1000} rows={1} disabled={sending} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+            <textarea name="text" placeholder={viewOnce ? "Message à vue unique…" : "Écris un message…"} aria-label="Message" autoComplete="off" maxLength={1000} rows={1} disabled={sending} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+            <button
+              type="button"
+              className={`icon-button chat-viewonce-toggle ${viewOnce ? "is-active" : ""}`}
+              onClick={() => setViewOnce((v) => !v)}
+              aria-pressed={viewOnce}
+              title={viewOnce ? "Désactiver la vue unique" : "Envoyer en vue unique"}
+              aria-label="Vue unique"
+            >
+              <span className="vo-badge">1</span>
+            </button>
             <label className="icon-button chat-attach" title="Joindre un fichier" aria-label="Joindre un fichier"><Sym>attach_file</Sym><input className="cache" type="file" onChange={(event) => { setSelectedFile(event.target.files?.[0] ?? null); event.target.value = ""; }} /></label>
             <Btn type="submit" disabled={sending}>{sending ? "Envoi…" : "Envoyer"}</Btn>
           </form>
         </>) : <Empty icon="chat" title="Choisis une conversation" text="Tu peux écrire aux étudiants, aux organisations et à l’équipe d’administration." action={<Btn kind="secondary" onClick={() => onNavigate("communaute")}>Voir l’entraide</Btn>} />}
       </section>
     </div>
+    {viewOnceModal && (
+      <Modal title={`Vue unique · ${viewOnceModal.authorName}`} onClose={closeViewOnceModal}>
+        <div className="vo-modal-body" onContextMenu={(e) => e.preventDefault()}>
+          <div className="vo-modal-banner"><span className="vo-badge">1</span> Ce contenu disparaîtra définitivement dès que tu fermes cette fenêtre.</div>
+          {viewOnceModal.text && <p className="vo-modal-text">{viewOnceModal.text}</p>}
+          {viewOnceModal.attachment && viewOnceModal.url && (
+            viewOnceModal.attachment.contentType.startsWith("image/") ? (
+              <img className="vo-modal-img" src={viewOnceModal.url} alt={viewOnceModal.attachment.name} draggable={false} />
+            ) : (
+              <a className="button button-secondary" href={viewOnceModal.url} target="_blank" rel="noreferrer">{viewOnceModal.attachment.name} · Ouvrir</a>
+            )
+          )}
+          <small className="muted">Envoyé le {time(viewOnceModal.at)}</small>
+          <div><Btn onClick={closeViewOnceModal}>Fermer</Btn></div>
+        </div>
+      </Modal>
+    )}
     {group && <Modal title="Nouveau groupe d’étude" onClose={() => setGroup(false)}>
       <form className="form-stack" onSubmit={createGroup}>
         <div className="field"><label>Nom du groupe</label><input name="name" required maxLength={80} placeholder="Ex. Révisions de réseaux" /></div>

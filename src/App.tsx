@@ -35,6 +35,7 @@ import LearningPage from "./LearningPage";
 import { AdvancementToasts, ProgressionPage } from "./Progress";
 import SettingsHub from "./SettingsHub";
 import WorkspaceHub from "./WorkspaceHub";
+import MobileBottomNav from "./MobileBottomNav";
 import { askAssistant } from "./assistant";
 import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, MAX_EXTRACTED_TEXT } from "./assistantFiles";
 import type { AssistantAttachment } from "./assistantFiles";
@@ -942,21 +943,103 @@ function AssistantPage({
   }
 
   return (
-    <>
-      <PageHeading title="Assistant IA" description={pageCopy["assistant-ia"].description} />
-      <section className="assistant-layout">
-        <div className="card assistant-card">
-          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill">Assistant IA</span></div>
-          <div className="chat-log" aria-live="polite" ref={logRef}>
-            {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Pose une question pour obtenir une réponse de l’assistant.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
-            {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Assistant IA"}</small><p>{item.text}</p>{item.attachments?.map((attachment, index) => <span className="assistant-file-chip" key={`${attachment.name}-${index}`}><Sym>attach_file</Sym>{attachment.name}</span>)}</div>)}
+    <div className="ai-compact-shell">
+      <div className="card ai-chat-card">
+        <header className="ai-chat-head">
+          <span className="ai-mark"><Sym>smart_toy</Sym></span>
+          <div>
+            <h2>Assistant IA</h2>
+            <p>Aide aux études, résumés et candidatures</p>
           </div>
-          {assistantError && <p className="form-error" role="alert">{assistantError}</p>}
-          {assistantFiles.length > 0 && <div className="assistant-file-list">{assistantFiles.map((file, index) => <span className="assistant-file-chip" key={`${file.name}-${index}`}><Sym>attach_file</Sym>{file.name}<button type="button" onClick={() => setAssistantFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Retirer ${file.name}`}>×</button></span>)}</div>}
-          <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-            <textarea value={message} onChange={(event) => setMessage(event.target.value)} rows={2} maxLength={4000} placeholder="Écris ta question…" aria-label="Ta question pour l’assistant" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-            <div className="assistant-compose-actions">
-              <label className="button button-secondary assistant-attach"><Sym>attach_file</Sym> Joindre un fichier<input ref={fileRef} className="cache" type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple disabled={processingFiles || sending} onChange={(event) => {
+          {data.assistantMessages.length > 0 && (
+            <button
+              type="button"
+              className="button button-quiet"
+              onClick={() => updateData((curr) => ({ ...curr, assistantMessages: [] }))}
+            >
+              Effacer
+            </button>
+          )}
+        </header>
+
+        <div className="ai-chat-body" aria-live="polite" ref={logRef}>
+          {!data.assistantMessages.length ? (
+            <div className="ai-empty">
+              <span className="ai-mark"><Sym>smart_toy</Sym></span>
+              <h3>Comment puis-je t’aider ?</h3>
+              <p className="muted small">Choisis une suggestion ou écris ta question ci-dessous.</p>
+              <div className="ai-starters">
+                {[
+                  "Planifie mes révisions de la semaine",
+                  "Liste les pièces pour une bourse",
+                  "Corrige ma lettre de motivation",
+                ].map((prompt) => (
+                  <button key={prompt} type="button" onClick={() => setMessage(prompt)}>
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            data.assistantMessages.map((item) => (
+              <div className={`ai-msg ${item.role === "student" ? "is-me" : "is-ai"}`} key={item.id}>
+                <div className="ai-bubble">
+                  <p>{item.text}</p>
+                  {item.attachments?.map((attachment, index) => (
+                    <span className="ai-file-tag" key={`${attachment.name}-${index}`}>
+                      <Sym>attach_file</Sym> {attachment.name}
+                    </span>
+                  ))}
+                </div>
+                <small>{item.role === "student" ? "Toi" : "Assistant IA"}</small>
+              </div>
+            ))
+          )}
+          {sending && (
+            <div className="ai-msg is-ai">
+              <div className="ai-bubble"><p className="muted">Rédaction en cours…</p></div>
+            </div>
+          )}
+        </div>
+
+        {assistantError && (
+          <div className="ai-error-bar" role="alert">
+            <Sym>info</Sym>
+            <span>
+              {assistantError}
+              {" — "}Astuce : configure une vraie clé gratuite <strong>GOOGLE_AI_KEY</strong> (Google AI Studio) sur ton serveur Render pour activer les réponses IA.
+            </span>
+          </div>
+        )}
+
+        {assistantFiles.length > 0 && (
+          <div className="ai-pending-files">
+            {assistantFiles.map((file, index) => (
+              <span className="ai-file-tag" key={`${file.name}-${index}`}>
+                <Sym>attach_file</Sym> {file.name}
+                <button
+                  type="button"
+                  onClick={() => setAssistantFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                  aria-label={`Retirer ${file.name}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <form className="ai-composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+          <label className="icon-button ai-attach-btn" title="Joindre TXT, MD, PDF ou DOCX" aria-label="Joindre un fichier">
+            <Sym>attach_file</Sym>
+            <input
+              ref={fileRef}
+              className="cache"
+              type="file"
+              accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              multiple
+              disabled={processingFiles || sending}
+              onChange={(event) => {
                 const selected = Array.from(event.target.files ?? []);
                 event.target.value = "";
                 if (!selected.length) return;
@@ -980,19 +1063,34 @@ function AssistantPage({
                   })
                   .catch((error: unknown) => setAssistantError(error instanceof Error ? error.message : "Le fichier n’a pas pu être lu."))
                   .finally(() => setProcessingFiles(false));
-              }} /></label>
-              <small>{processingFiles ? "Lecture du fichier…" : `TXT, MD, PDF ou DOCX · 10 Mo au total · ${MAX_EXTRACTED_TEXT.toLocaleString("fr-FR")} caractères extraits max · texte transmis au fournisseur IA configuré`}</small>
-              <ActionButton type="submit" disabled={(!message.trim() && assistantFiles.length === 0) || sending || processingFiles}>{sending ? "Réponse en cours…" : "Envoyer"} <span aria-hidden="true">→</span></ActionButton>
-            </div>
-          </form>
-        </div>
-        <aside className="card assistant-side">
-          <p className="eyebrow">En attendant</p><h2>On peut déjà avancer.</h2>
-          <p className="muted">Suis tes dates importantes et partage tes questions avec les autres étudiants.</p>
-          <ul className="assistant-links"><li><span>01</span>Complète ton profil étudiant</li><li><span>02</span>Ajoute tes candidatures au suivi</li><li><span>03</span>Demande un coup de main à la communauté</li></ul>
-        </aside>
-      </section>
-    </>
+              }}
+            />
+          </label>
+          <textarea
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            rows={1}
+            maxLength={4000}
+            placeholder={processingFiles ? "Lecture du fichier…" : "Pose ta question…"}
+            aria-label="Ta question pour l’assistant"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className="ai-send-btn"
+            aria-label="Envoyer"
+            disabled={(!message.trim() && assistantFiles.length === 0) || sending || processingFiles}
+          >
+            <Sym>send</Sym>
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -1311,7 +1409,7 @@ function App() {
 
   return (
     <ThemeProvider>
-      <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+      <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
           <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
           <div className="app-main">
             <header className="app-topbar">
@@ -1338,17 +1436,27 @@ function App() {
               {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
               {page === "communaute" && <HelpHub {...sp} />}
 
-              {page === "apprentissage-langues" && <LangueHub data={data} updateData={updateData} navigate={(page) => navigate(page as PageId)} />}
-              {page === "lecon-langue" && <LearningPage data={data} updateData={updateData} navigate={(page) => navigate(page as PageId)} />}
+              {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
+              {page === "lecon-langue" && <LearningPage ownerId={account.id} lessonId={context} audioRate={prefs.audioRate ?? 0.95} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
 
               {page === "messages" && <ChatPage {...sp} context={context} />}
-              {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} />}
+              {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
               {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
               {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
               <footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer>
             </main>
           </div>
-          <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
+          <MobileBottomNav
+            page={page}
+            allItems={navigation.flatMap((g) => g.items)}
+            frequencies={getNavFrequencies()}
+            navOrder={prefs.navOrder ?? "frequent"}
+            pinnedIds={prefs.mobileNav ?? []}
+            unreadMessages={unreadCount(shared, account.id)}
+            onNavigate={navigate}
+            onLogout={logoutNow}
+          />
+          {page === "progression" && <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />}
           {notice && <div className="toast" role="status">{notice}</div>}
       </div>
     </ThemeProvider>
