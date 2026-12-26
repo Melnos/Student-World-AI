@@ -5,6 +5,7 @@ const multer = require("multer");
 const admin = require("firebase-admin");
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
+const { GoogleGenAI } = require("@google/genai");
 const {
   ApiError,
   defaultSharedState,
@@ -137,15 +138,19 @@ class AiProviders {
       }
     }
 
-    const googleApiKey = process.env.GOOGLE_AI_KEY;
+    const googleApiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || "").trim();
     const grokApiKey = process.env.GROK_API_KEY;
     const apiKey = process.env.OPENAI_API_KEY;
 
     if (googleApiKey) {
       this.providers.push({
+        kind: "gemini",
         key: googleApiKey,
-        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
-        model: process.env.GOOGLE_MODEL || "gemini-1.5-flash"
+        client: new GoogleGenAI({
+          apiKey: googleApiKey,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+        }),
+        model: process.env.GOOGLE_MODEL || "gemini-helium"
       });
       console.log("Fournisseur Google AI Studio (Gemini) configuré");
     }
@@ -218,17 +223,40 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
 
   while (attempts < maxAttempts) {
     const provider = aiProviders.getCurrent();
-    if (!provider || !isAllowedAiUrl(provider.baseUrl)) {
+    if (!provider || (provider.kind !== "gemini" && !isAllowedAiUrl(provider.baseUrl))) {
       aiProviders.next();
       attempts++;
       continue;
     }
 
-    const baseUrl = provider.baseUrl;
-    const apiKey = provider.key; // jamais loggé
     const model = provider.model;
 
     try {
+      if (provider.kind === "gemini" && provider.client) {
+        const input = messages.length === 1
+          ? messages[0].content.trim()
+          : messages.map((msg) => ({
+              type: msg.role === "user" ? "user_input" : "model_output",
+              content: [{ type: "text", text: msg.content.trim() }]
+            }));
+        const interaction = await provider.client.interactions.create({
+          model,
+          input,
+          system_instruction:
+            "Tu es l'assistant académique officiel de Student World AI. Aide les étudiants dans leurs études, résumés, candidatures et lettres de motivation dans la langue de l'étudiant.",
+          store: false
+        });
+        const reply = interaction.output_text;
+        if (typeof reply !== "string" || !reply.trim()) {
+          aiProviders.next();
+          attempts++;
+          continue;
+        }
+        return res.json({ modelUsed: model, reply: reply.trim() });
+      }
+
+      const baseUrl = provider.baseUrl;
+      const apiKey = provider.key; // jamais loggé
       const base = new URL(baseUrl);
       const response = await fetch(`${base.toString().replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
@@ -263,9 +291,14 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
       console.error("Fournisseur IA erreur non rétryable : %d", statusCode);
       return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
     } catch (fetchError) {
-      console.error("Erreur requête fournisseur IA :", fetchError.message);
-      aiProviders.next();
-      attempts++;
+      console.error("Erreur requête fournisseur IA :", fetchError?.message || fetchError);
+      const statusCode = fetchError?.status;
+      if (statusCode === undefined || isRetryableError(statusCode)) {
+        aiProviders.next();
+        attempts++;
+        continue;
+      }
+      return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
     }
   }
 

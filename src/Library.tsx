@@ -42,7 +42,7 @@ export function iconForName(name: string): string {
 const MAX_FILE = 30 * 1024 * 1024;
 
 async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<void> {
-  if (!supabase) throw new Error("Supabase Storage n’est pas configuré.");
+  if (!supabase) throw new Error("Le stockage des documents est momentanément indisponible. Réessayez plus tard.");
   const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
     documentId,
     fileName,
@@ -55,7 +55,7 @@ async function uploadLibraryFile(documentId: string, file: Blob, fileName: strin
     file,
     { contentType: file.type || "application/octet-stream", upsert: false },
   );
-  if (error) throw new Error(`Supabase n’a pas pu enregistrer le fichier : ${error.message}`);
+  if (error) throw new Error("Impossible d’enregistrer le document pour le moment. Vérifiez votre connexion et réessayez.");
 }
 
 async function fetchLibraryBlob(documentId: string): Promise<Blob | null> {

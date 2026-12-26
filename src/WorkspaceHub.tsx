@@ -114,21 +114,149 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
     const total = project.files.reduce((n, f) => n + f.size, 0), packed = project.files.reduce((n, f) => n + f.packedSize, 0);
     if (!visible) return <Heading eyebrow={tr("workspaceTitle")} title={tr("workspacePrivateProject")} description={tr("workspacePrivateProjectDescription")} action={<Btn onClick={() => onNavigate("espace-travail")}>{tr("workspaceBack")}</Btn>} />;
     return (<>
-      <Heading eyebrow={tr("workspaceOwnedBy").replace("{name}", project.ownerName)} title={project.name} description={project.description || tr("workspaceNoDescription")}
-        action={<div className="heading-actions"><Btn kind="quiet" onClick={() => onNavigate("espace-travail")}>← {tr("workspaceProjects")}</Btn><Btn kind="secondary" onClick={() => copyLink(project)}>{tr("workspaceCopyLink")}</Btn>{owner && <Btn onClick={() => setHelp(true)}>{tr("workspaceAskForHelp")}</Btn>}</div>} />
-      <section className="stats-grid"><article className="stat-card"><span className="stat-label">{tr("workspaceFiles")}</span><strong className="stat-value">{project.files.length}</strong><span className="stat-detail">{project.field ? fieldLabel(project.field) : tr("workspaceAnyField")}</span></article>
-        <article className="stat-card"><span className="stat-label">{tr("workspaceOriginalSize")}</span><strong className="stat-value">{sizeLabel(total)}</strong><span className="stat-detail">{tr("workspaceBeforeCompression")}</span></article>
-        <article className="stat-card"><span className="stat-label">{tr("workspaceStoredSize")}</span><strong className="stat-value">{sizeLabel(packed)}</strong><span className="stat-detail">{total ? tr("workspaceSavedPercent").replace("{percent}", String(Math.max(0, Math.round((1 - packed / total) * 100)))) : "—"}</span></article>
-        <article className="stat-card"><span className="stat-label">{tr("workspaceVisibility")}</span><strong className="stat-value">{visibilityLabel(project.visibility)}</strong><span className="stat-detail">{tr("workspaceUpdatedOn").replace("{date}", dateLabel(project.updatedAt, language))}</span></article></section>
-      {owner && <section className="card"><div className="section-title-row"><div><p className="eyebrow">{tr("workspaceAdd")}</p><h2>{tr("workspaceImportWork")}</h2></div><Btn kind="secondary" onClick={() => toggleVisibility(project)}>{tr(project.visibility === "Public" ? "workspaceMakePrivate" : "workspaceMakePublic")}</Btn></div>
-        <div className="upload-row"><label className="button button-primary">{tr("workspaceUploadFiles")}<input className="cache" type="file" multiple onChange={(e: ChangeEvent<HTMLInputElement>) => { void addFiles(project, e.target.files); e.target.value = ""; }} /></label>
-          <label className="button button-secondary">{tr("workspaceUploadFolder")}<input className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e: ChangeEvent<HTMLInputElement>) => { void addFiles(project, e.target.files); e.target.value = ""; }} /></label>
-          {busy && <span className="muted">{busy}</span>}</div>
-        <p className="muted small">{tr("workspaceCompressionHelp")}</p></section>}
-      <section className="card"><h2>{tr("workspaceFiles")}</h2>{project.files.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>{tr("workspaceFile")}</th><th>{tr("workspaceSize")}</th><th>{tr("workspaceStored")}</th><th /></tr></thead><tbody>
-        {project.files.map((f) => <tr key={f.id}><td><Sym>description</Sym> {f.path}</td><td>{sizeLabel(f.size)}</td><td>{sizeLabel(f.packedSize)} {f.gz && <Badge tone="ok">{tr("workspaceCompressed")}</Badge>}</td><td className="row-actions"><Btn kind="secondary" onClick={() => void fileDownload(f)}>{tr("workspaceDownload")}</Btn>{owner && <Btn kind="quiet" onClick={() => void removeFile(project, f)}>{tr("workspaceRemove")}</Btn>}</td></tr>)}
-      </tbody></table></div> : <Empty icon="folder_open" title={tr("workspaceNoFiles")} text={owner ? tr("workspaceUploadToKeep") : tr("workspaceNoFilesFromOwner")} />}</section>
-      {owner && <section className="card"><h2>{tr("workspaceSensitiveZone")}</h2><div className="record-actions">{confirmDelete ? <><Btn kind="danger" onClick={() => void removeProject(project)}>{tr("workspaceDeleteProject")}</Btn><Btn kind="quiet" onClick={() => setConfirmDelete(false)}>{language === "fr" ? "Annuler" : "Cancel"}</Btn></> : <Btn kind="danger" onClick={() => setConfirmDelete(true)}>{tr("workspaceDeleteProject")}</Btn>}</div></section>}
+      <div className="ws-folder-nav">
+        <button type="button" className="ws-back-btn" onClick={() => onNavigate("espace-travail")}>
+          <Sym>arrow_back</Sym> <span>{tr("workspaceProjects")}</span>
+        </button>
+        <Badge tone={project.visibility === "Public" ? "ok" : "neutral"}>{visibilityLabel(project.visibility)}</Badge>
+      </div>
+      <Heading
+        eyebrow={tr("workspaceOwnedBy").replace("{name}", project.ownerName)}
+        title={project.name}
+        description={project.description || tr("workspaceNoDescription")}
+        action={
+          <div className="heading-actions">
+            <Btn kind="secondary" onClick={() => copyLink(project)}><Sym>link</Sym> {tr("workspaceCopyLink")}</Btn>
+            {owner && <Btn onClick={() => setHelp(true)}><Sym>help</Sym> {tr("workspaceAskForHelp")}</Btn>}
+          </div>
+        }
+      />
+      <section className="stats-grid ws-folder-stats">
+        <article className="stat-card">
+          <span className="stat-icon"><Sym>description</Sym></span>
+          <span className="stat-label">{tr("workspaceFiles")}</span>
+          <strong className="stat-value">{project.files.length}</strong>
+          <span className="stat-detail">{project.field ? fieldLabel(project.field) : tr("workspaceAnyField")}</span>
+        </article>
+        <article className="stat-card">
+          <span className="stat-icon"><Sym>folder_zip</Sym></span>
+          <span className="stat-label">{tr("workspaceOriginalSize")}</span>
+          <strong className="stat-value">{sizeLabel(total)}</strong>
+          <span className="stat-detail">{tr("workspaceBeforeCompression")}</span>
+        </article>
+        <article className="stat-card">
+          <span className="stat-icon"><Sym>compress</Sym></span>
+          <span className="stat-label">{tr("workspaceStoredSize")}</span>
+          <strong className="stat-value">{sizeLabel(packed)}</strong>
+          <span className="stat-detail">{total ? tr("workspaceSavedPercent").replace("{percent}", String(Math.max(0, Math.round((1 - packed / total) * 100)))) : "—"}</span>
+        </article>
+        <article className="stat-card">
+          <span className="stat-icon"><Sym>{project.visibility === "Public" ? "public" : "lock"}</Sym></span>
+          <span className="stat-label">{tr("workspaceVisibility")}</span>
+          <strong className="stat-value">{visibilityLabel(project.visibility)}</strong>
+          <span className="stat-detail">{tr("workspaceUpdatedOn").replace("{date}", dateLabel(project.updatedAt, language))}</span>
+        </article>
+      </section>
+      {owner && (
+        <section className="card ws-import-card">
+          <div className="section-title-row">
+            <div>
+              <p className="eyebrow">{tr("workspaceAdd")}</p>
+              <h2>{tr("workspaceImportWork")}</h2>
+            </div>
+            <Btn kind="secondary" onClick={() => toggleVisibility(project)}>
+              <Sym>{project.visibility === "Public" ? "lock" : "public"}</Sym>{" "}
+              {tr(project.visibility === "Public" ? "workspaceMakePrivate" : "workspaceMakePublic")}
+            </Btn>
+          </div>
+          <div className="ws-drop-area">
+            <div className="upload-row">
+              <label className="button button-primary">
+                <Sym>upload_file</Sym> {tr("workspaceUploadFiles")}
+                <input className="cache" type="file" multiple onChange={(e: ChangeEvent<HTMLInputElement>) => { void addFiles(project, e.target.files); e.target.value = ""; }} />
+              </label>
+              <label className="button button-secondary">
+                <Sym>drive_folder_upload</Sym> {tr("workspaceUploadFolder")}
+                <input className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e: ChangeEvent<HTMLInputElement>) => { void addFiles(project, e.target.files); e.target.value = ""; }} />
+              </label>
+              {busy && <span className="muted">{busy}</span>}
+            </div>
+            <p className="ws-drop-hint">{tr("workspaceCompressionHelp")}</p>
+          </div>
+        </section>
+      )}
+      <section className="card ws-files-card">
+        <div className="section-title-row">
+          <div>
+            <p className="eyebrow">{project.name}</p>
+            <h2>{tr("workspaceFiles")}</h2>
+          </div>
+          <span className="count-chip">{project.files.length}</span>
+        </div>
+        {project.files.length ? (
+          <div className="table-wrap ws-table-wrap">
+            <table className="data-table ws-files-table">
+              <thead>
+                <tr>
+                  <th>{tr("workspaceFile")}</th>
+                  <th>{tr("workspaceSize")}</th>
+                  <th>{tr("workspaceStored")}</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {project.files.map((f) => (
+                  <tr key={f.id}>
+                    <td data-label={tr("workspaceFile")}>
+                      <div className="ws-file-cell">
+                        <span className="ws-file-ico"><Sym>description</Sym></span>
+                        <span className="ws-file-path">{f.path}</span>
+                      </div>
+                    </td>
+                    <td data-label={tr("workspaceSize")}>{sizeLabel(f.size)}</td>
+                    <td data-label={tr("workspaceStored")}>
+                      <span className="ws-stored-cell">
+                        {sizeLabel(f.packedSize)}
+                        {f.gz && <Badge tone="ok">{tr("workspaceCompressed")}</Badge>}
+                      </span>
+                    </td>
+                    <td className="row-actions ws-file-actions">
+                      <Btn kind="secondary" onClick={() => void fileDownload(f)}><Sym>download</Sym> {tr("workspaceDownload")}</Btn>
+                      {owner && <Btn kind="quiet" onClick={() => void removeFile(project, f)}><Sym>delete_outline</Sym> {tr("workspaceRemove")}</Btn>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty icon="folder_open" title={tr("workspaceNoFiles")} text={owner ? tr("workspaceUploadToKeep") : tr("workspaceNoFilesFromOwner")} />
+        )}
+      </section>
+      {owner && (
+        <section className="card ws-danger-card">
+          <div className="ws-danger-row">
+            <div>
+              <h2>{tr("workspaceSensitiveZone")}</h2>
+              <p className="muted small">
+                {language === "fr"
+                  ? "La suppression efface définitivement ce dossier et tous ses fichiers."
+                  : "Deleting permanently removes this project folder and all of its files."}
+              </p>
+            </div>
+            <div className="record-actions">
+              {confirmDelete ? (
+                <>
+                  <Btn kind="danger" onClick={() => void removeProject(project)}>{tr("workspaceDeleteProject")}</Btn>
+                  <Btn kind="quiet" onClick={() => setConfirmDelete(false)}>{language === "fr" ? "Annuler" : "Cancel"}</Btn>
+                </>
+              ) : (
+                <Btn kind="danger" onClick={() => setConfirmDelete(true)}><Sym>delete_outline</Sym> {tr("workspaceDeleteProject")}</Btn>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
       {help && <Modal title={tr("workspaceAskForHelp")} onClose={() => setHelp(false)}>
         <form className="form-stack" onSubmit={(e) => sendHelp(e, project)}>
           <Field label={tr("workspaceQuestion")}><input name="title" required maxLength={140} defaultValue={tr("workspaceNeedHelpOn").replace("{name}", project.name)} /></Field>

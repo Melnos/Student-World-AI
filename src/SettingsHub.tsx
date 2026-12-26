@@ -9,6 +9,7 @@ import { Avatar, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
 import { useTheme } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
+import { toUserErrorMessage } from "./userErrors";
 import type { PageId } from "./types";
 
 type Section = "compte" | "apparence" | "langue" | "notifications" | "securite" | "donnees" | "apropos";
@@ -651,7 +652,7 @@ export default function SettingsHub({
                         setConfirmPassword("");
                       })
                       .catch((error: unknown) => {
-                        notify(error instanceof Error ? error.message : (isFr ? "Impossible de mettre à jour le mot de passe." : "Unable to update password."));
+                        notify(toUserErrorMessage(error, language, "auth"));
                       })
                       .finally(() => setSavingPassword(false));
                   }}

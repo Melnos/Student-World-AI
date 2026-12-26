@@ -41,11 +41,12 @@ export function SiteLogo({ size = 40 }: { size?: number }) {
     <img
       src={logoUrl}
       alt="Student World AI"
+      className="site-logo-img"
       style={{
         height: `${size}px`,
         width: "auto",
-        display: "inline-block",
-        verticalAlign: "middle",
+        maxWidth: `${size}px`,
+        display: "block",
         objectFit: "contain",
       }}
     />

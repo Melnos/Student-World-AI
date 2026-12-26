@@ -19,6 +19,7 @@ import { firebaseAuth } from "./firebase";
 import { migrateAppData } from "./storage";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
+import { toUserErrorMessage } from "./userErrors";
 
 export type AuthView = "connexion" | "inscription" | "mot-de-passe-oublie" | "reinitialisation" | "verification-email";
 export type AuthCtx = { email: string; verifyCode?: string | undefined; resetCode?: string | undefined; info?: string | undefined };
@@ -84,11 +85,11 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
         loaded = await loadShared();
         account = loaded.accounts.find((item) => item.id === user.uid);
       }
-      if (!account) throw new Error("Le profil de ce compte n’a pas été trouvé. Vérifie le déploiement des fonctions Firebase.");
+      if (!account) throw new Error(tr("authProfileMissing"));
       const token = await user.getIdTokenResult(true);
       const roleClaim = token.claims.role;
       if (roleClaim !== "student" && roleClaim !== "organization" && roleClaim !== "admin" && roleClaim !== "superadmin") {
-        throw new Error("Le rôle sécurisé de ce compte n’est pas défini. Contacte le super administrateur.");
+        throw new Error(tr("authLoginFailed"));
       }
       const role: Role = roleClaim;
       const signedIn = { ...account, id: user.uid, email: user.email ?? account.email, emailVerified: true,
@@ -103,17 +104,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(signedIn.role));
     } catch (error) {
-      let message = tr("authLoginFailed");
-      if (error instanceof Error) {
-        if (error.message.includes("auth/invalid-credential") || error.message.includes("auth/wrong-password") || error.message.includes("auth/user-not-found")) {
-          message = tr("authInvalidCredentials");
-        } else if (error.message.includes("auth/too-many-requests")) {
-          message = tr("authTooManyRequests");
-        } else {
-          message = error.message;
-        }
-      }
-      setError(message);
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -151,19 +142,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setCtx({ email, ...(migrationInfo ? { info: migrationInfo } : {}) });
       onNavigate("verification-email");
     } catch (error) {
-      let message = tr("authSignupFailed");
-      if (error instanceof Error) {
-        if (error.message.includes("auth/email-already-in-use")) {
-          message = language === "fr" ? "Cette adresse e-mail est déjà utilisée." : "This email address is already in use.";
-        } else if (error.message.includes("auth/weak-password")) {
-          message = language === "fr" ? "Le mot de passe choisi est trop faible." : "The chosen password is too weak.";
-        } else if (error.message.includes("auth/invalid-email")) {
-          message = language === "fr" ? "Adresse e-mail invalide." : "Invalid email address.";
-        } else {
-          message = error.message;
-        }
-      }
-      setError(message);
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -188,7 +167,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setCtx({ email: "" });
       onNavigate(homePage(account.role));
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authVerificationFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -202,7 +181,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       await sendVerificationEmail(user);
       setCtx({ ...ctx, info: tr("authVerificationResent") });
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authResendFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     }
   }
 
@@ -213,7 +192,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       await requestPasswordReset(email);
       setCtx({ email, info: tr("authResetEmailSent") });
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authResetSendFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -246,34 +225,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(account.role));
     } catch (error) {
-      let message = tr("authProviderLoginFailed").replace("{provider}", provider);
-      if (error instanceof Error) {
-        const host = window.location.hostname;
-        if (error.message.includes("auth/unauthorized-domain")) {
-          message = language === "fr"
-            ? `Ce domaine (${host}) n’est pas autorisé dans Firebase. Ajoute-le dans Firebase Console → Authentication → Settings → Domaines autorisés.`
-            : `This domain (${host}) is not authorized in Firebase. Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
-        } else if (error.message.includes("auth/popup-blocked")) {
-          message = language === "fr"
-            ? "La fenêtre de connexion a été bloquée par le navigateur. Autorise les fenêtres pop-up pour ce site puis réessaie."
-            : "The sign-in popup was blocked by your browser. Allow popups for this site and try again.";
-        } else if (error.message.includes("auth/popup-closed-by-user") || error.message.includes("auth/cancelled-popup-request")) {
-          message = language === "fr"
-            ? "La fenêtre de connexion a été fermée avant la fin."
-            : "The sign-in window was closed before completing.";
-        } else if (error.message.includes("auth/account-exists-with-different-credential")) {
-          message = language === "fr"
-            ? "Un compte existe déjà avec cette adresse e-mail via une autre méthode de connexion."
-            : "An account already exists with this email using a different sign-in method.";
-        } else if (error.message.includes("auth/operation-not-allowed")) {
-          message = language === "fr"
-            ? `La connexion avec ${provider} n’est pas activée dans Firebase Console → Authentication → Sign-in method.`
-            : `${provider} sign-in is not enabled in Firebase Console → Authentication → Sign-in method.`;
-        } else {
-          message = error.message;
-        }
-      }
-      setError(message);
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }

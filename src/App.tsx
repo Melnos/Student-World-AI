@@ -45,6 +45,7 @@ import { Avatar, CountUp, SiteLogo, Sym, safeHttpUrl } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
+import { toUserErrorMessage } from "./userErrors";
 
 type UpdateData = (update: (current: AppData) => AppData) => void;
 
@@ -936,7 +937,7 @@ function AssistantPage({
         ],
       }));
     } catch (error) {
-      setAssistantError(error instanceof Error ? error.message : "L’assistant IA n’a pas pu répondre.");
+      setAssistantError(toUserErrorMessage(error, "fr", "assistant"));
     } finally {
       setSending(false);
     }
@@ -946,7 +947,7 @@ function AssistantPage({
     <div className="ai-compact-shell">
       <div className="card ai-chat-card">
         <header className="ai-chat-head">
-          <span className="ai-mark"><Sym>smart_toy</Sym></span>
+          <span className="ai-mark"><SiteLogo size={34} /></span>
           <div>
             <h2>Assistant IA</h2>
             <p>Aide aux études, résumés et candidatures</p>
@@ -965,7 +966,7 @@ function AssistantPage({
         <div className="ai-chat-body" aria-live="polite" ref={logRef}>
           {!data.assistantMessages.length ? (
             <div className="ai-empty">
-              <span className="ai-mark"><Sym>smart_toy</Sym></span>
+              <span className="ai-mark is-lg"><SiteLogo size={48} /></span>
               <h3>Comment puis-je t’aider ?</h3>
               <p className="muted small">Choisis une suggestion ou écris ta question ci-dessous.</p>
               <div className="ai-starters">
@@ -981,23 +982,32 @@ function AssistantPage({
               </div>
             </div>
           ) : (
-            data.assistantMessages.map((item) => (
-              <div className={`ai-msg ${item.role === "student" ? "is-me" : "is-ai"}`} key={item.id}>
-                <div className="ai-bubble">
-                  <p>{item.text}</p>
-                  {item.attachments?.map((attachment, index) => (
-                    <span className="ai-file-tag" key={`${attachment.name}-${index}`}>
-                      <Sym>attach_file</Sym> {attachment.name}
-                    </span>
-                  ))}
+            data.assistantMessages.map((item) => {
+              const isMe = item.role === "student";
+              return (
+                <div className={`ai-msg ${isMe ? "is-me" : "is-ai"}`} key={item.id}>
+                  {!isMe && <span className="ai-msg-avatar"><SiteLogo size={28} /></span>}
+                  <div className="ai-msg-col">
+                    <div className="ai-bubble">
+                      <p>{item.text}</p>
+                      {item.attachments?.map((attachment, index) => (
+                        <span className="ai-file-tag" key={`${attachment.name}-${index}`}>
+                          <Sym>attach_file</Sym> {attachment.name}
+                        </span>
+                      ))}
+                    </div>
+                    <small className="ai-msg-meta">{isMe ? "Toi" : "Student World AI"}</small>
+                  </div>
                 </div>
-                <small>{item.role === "student" ? "Toi" : "Assistant IA"}</small>
-              </div>
-            ))
+              );
+            })
           )}
           {sending && (
             <div className="ai-msg is-ai">
-              <div className="ai-bubble"><p className="muted">Rédaction en cours…</p></div>
+              <span className="ai-msg-avatar"><SiteLogo size={28} /></span>
+              <div className="ai-msg-col">
+                <div className="ai-bubble"><p className="muted">Rédaction en cours…</p></div>
+              </div>
             </div>
           )}
         </div>
@@ -1005,10 +1015,7 @@ function AssistantPage({
         {assistantError && (
           <div className="ai-error-bar" role="alert">
             <Sym>info</Sym>
-            <span>
-              {assistantError}
-              {" — "}Astuce : configure une vraie clé gratuite <strong>GOOGLE_AI_KEY</strong> (Google AI Studio) sur ton serveur Render pour activer les réponses IA.
-            </span>
+            <span>{assistantError}</span>
           </div>
         )}
 
@@ -1185,11 +1192,11 @@ function App() {
                 : null,
             });
           }, (error) => {
-            if (active) setStorageMessage(error.message || "La synchronisation des données partagées a échoué.");
+            if (active) setStorageMessage(toUserErrorMessage(error, language, "sync"));
           });
         }).catch((error: unknown) => {
           if (!active) return;
-          setStorageMessage(error instanceof Error ? error.message : "Impossible de charger les données partagées.");
+          setStorageMessage(toUserErrorMessage(error, language, "sync"));
           setSharedLoaded(true);
         });
       });
@@ -1209,7 +1216,7 @@ function App() {
           setSharedLoaded(true);
           setStorageMessage("");
         }, (error) => {
-          if (active) setStorageMessage(error.message || "La synchronisation des données partagées a échoué.");
+          if (active) setStorageMessage(toUserErrorMessage(error, language, "sync"));
         });
       };
       window.addEventListener("student-world-ai:auth-ready", onAuthReady);
@@ -1221,7 +1228,7 @@ function App() {
         cleanupReadyListener();
       };
     } catch (error) {
-      setStorageMessage(error instanceof Error ? error.message : "Firebase Authentication n’est pas configuré.");
+      setStorageMessage(toUserErrorMessage(error, language, "sync"));
       setSharedLoaded(true);
     }
     return () => {
@@ -1238,7 +1245,7 @@ function App() {
       return;
     }
     void saveShared(shared).then(() => setStorageMessage("")).catch((error: unknown) => {
-      setStorageMessage(error instanceof Error ? error.message : "Impossible d’enregistrer les données partagées.");
+      setStorageMessage(toUserErrorMessage(error, language, "sync"));
     });
   }, [shared, sharedLoaded, authUid]);
 
@@ -1319,7 +1326,7 @@ function App() {
   function logoutNow() {
     if (account) setShared((current) => addLog({ ...current, session: null }, account.email, "Déconnexion"));
     void logoutFirebase().catch((error: unknown) => {
-      setStorageMessage(error instanceof Error ? error.message : "La déconnexion Firebase a échoué.");
+      setStorageMessage(toUserErrorMessage(error, language, "auth"));
     });
     navigate("accueil");
   }

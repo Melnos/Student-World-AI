@@ -5,6 +5,7 @@ import type { Account, ChatAttachment, ChatMessage, Thread } from "./accounts";
 import type { SpaceProps } from "./OrgSpace";
 import { Avatar, Btn, Empty, Heading, Modal, Sym } from "./ui";
 import { backendRequest } from "./backendApi";
+import { toUserErrorMessage } from "./userErrors";
 
 const roleLabel = (a: Account) => (a.role === "student" ? "Étudiant" : a.role === "organization" ? "Organisation" : "Équipe");
 const time = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -87,7 +88,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
       setSelectedFile(null);
       setViewOnce(false);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Le message ou le fichier n’a pas pu être envoyé.");
+      notify(toUserErrorMessage(error, "fr", "upload"));
     } finally {
       setSending(false);
     }
@@ -105,7 +106,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
       setAttachmentUrls((current) => ({ ...current, [message.id]: result.url }));
       return result.url;
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Cette pièce jointe n’a pas pu être ouverte.");
+      notify(toUserErrorMessage(error, "fr", "upload"));
       return undefined;
     }
   }
