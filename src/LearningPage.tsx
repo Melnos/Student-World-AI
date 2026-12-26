@@ -28,6 +28,7 @@ export default function LearningPage({
   const [isChecking, setIsChecking] = useState(false);
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [isLoadingLesson, setIsLoadingLesson] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
 
   const languages: Record<string, string> = {
     en: "Anglais",
@@ -40,48 +41,78 @@ export default function LearningPage({
     ar: "Arabe",
   };
 
-  const generateLesson = async () => {
+  const currentLevel = data.languageLearning.progress.find((p) => p.languageCode === targetLanguage)?.level ?? "Débutant";
+
+  const isValidLesson = (value: unknown): value is Omit<Lesson, "id"> => {
+    if (!value || typeof value !== "object") return false;
+    const candidate = value as Record<string, unknown>;
+    if (typeof candidate.title !== "string" || typeof candidate.content !== "string") return false;
+    if (!Array.isArray(candidate.vocab)) return false;
+    const vocabOk = candidate.vocab.every(
+      (item) => item && typeof item === "object" && typeof (item as { target?: unknown }).target === "string" && typeof (item as { ref?: unknown }).ref === "string",
+    );
+    const exercise = candidate.exercise as { question?: unknown } | undefined;
+    return vocabOk && Boolean(exercise && typeof exercise.question === "string");
+  };
+
+  const generateLesson = async (isCancelled: () => boolean = () => false) => {
     if (!targetLanguage) return;
     setIsLoadingLesson(true);
     setFeedback({ text: "", isCorrect: null });
     setUserAnswer("");
     try {
-      const prompt = `Tu es un tuteur de langue intelligent connecté à Google. 
-      Génère une leçon de langue interactive en utilisant des exemples authentiques que l'on pourrait trouver sur le web (actualités, réseaux sociaux, culture).
+      const prompt = `Tu es un tuteur de langue intelligent. 
+      Génère une leçon de langue interactive en utilisant des exemples authentiques de la vie quotidienne et de la culture.
       
       Langue à apprendre : ${languages[targetLanguage] || targetLanguage}
       Langue de référence : ${languages[referenceLanguage] || referenceLanguage}
-      Niveau : Débutant/Intermédiaire
+      Niveau : ${currentLevel}
       
       Format JSON attendu (SANS TEXTE AUTOUR) :
       {
         "title": "Titre de la leçon (ex: Les expressions courantes à Tokyo)",
-        "content": "Une petite anecdote ou un fait culturel trouvé via Google sur cette langue.",
+        "content": "Une petite anecdote ou un fait culturel sur cette langue.",
         "vocab": [{"target": "mot original", "ref": "traduction"}],
         "exercise": {"question": "Une question de traduction basée sur un contexte réel"}
       }`;
 
       const result = await askAssistant([{ role: "user", content: prompt }]);
-      const jsonStr = result.reply.substring(result.reply.indexOf("{"), result.reply.lastIndexOf("}") + 1);
-      const generated = JSON.parse(jsonStr);
-      setLesson({ ...generated, id: Date.now() });
-    } catch (error) {
-      console.error("Erreur génération leçon:", error);
-      setLesson({
-        id: 1,
-        title: "Salutations",
-        content: "Apprends les bases.",
-        vocab: [{ target: "Hello", ref: "Bonjour" }],
-        exercise: { question: "Comment dit-on Bonjour ?" }
-      });
+      if (isCancelled()) return;
+      const start = result.reply.indexOf("{");
+      const end = result.reply.lastIndexOf("}");
+      if (start === -1 || end <= start) {
+        throw new Error("Réponse JSON introuvable.");
+      }
+      const parsed: unknown = JSON.parse(result.reply.substring(start, end + 1));
+      if (!isValidLesson(parsed)) {
+        throw new Error("Structure de leçon invalide.");
+      }
+      setOfflineMode(false);
+      setLesson({ ...parsed, id: Date.now() });
+    } catch {
+      if (isCancelled()) return;
+      setOfflineMode(true);
+      const FALLBACKS: Record<string, Omit<Lesson, "id">> = {
+        en: { title: "Daily greetings", content: "Start a polite conversation anywhere in English.", vocab: [{ target: "Hello", ref: "Bonjour" }, { target: "Thank you", ref: "Merci" }, { target: "Good morning", ref: "Bonjour (matin)" }, { target: "See you soon", ref: "À bientôt" }], exercise: { question: "Comment dit-on « Merci » en anglais ?" } },
+        ja: { title: "Salutations quotidiennes", content: "En japonais, la politesse rythme chaque échange de la journée.", vocab: [{ target: "こんにちは", ref: "Bonjour" }, { target: "ありがとう", ref: "Merci" }, { target: "おはよう", ref: "Bonjour (matin)" }, { target: "またね", ref: "À bientôt" }], exercise: { question: "Comment écrit-on ou prononce-t-on « Merci » en japonais ?" } },
+        it: { title: "Saluti quotidiani", content: "En italien, « Ciao » s’emploie entre amis et « Buongiorno » de manière polie.", vocab: [{ target: "Buongiorno", ref: "Bonjour" }, { target: "Grazie", ref: "Merci" }, { target: "Per favore", ref: "S’il vous plaît" }, { target: "A presto", ref: "À bientôt" }], exercise: { question: "Comment dit-on « Bonjour » poliment en italien ?" } },
+        de: { title: "Alltägliche Begrüßungen", content: "En allemand, le nom commence toujours par une majuscule.", vocab: [{ target: "Guten Tag", ref: "Bonjour" }, { target: "Danke", ref: "Merci" }, { target: "Bitte", ref: "S’il vous plaît" }, { target: "Bis bald", ref: "À bientôt" }], exercise: { question: "Comment dit-on « Merci » en allemand ?" } },
+        es: { title: "Saludos cotidianos", content: "En espagnol, les points d’exclamation et d’interrogation s’ouvrent aussi à l’envers (¡ ¿).", vocab: [{ target: "Hola", ref: "Bonjour" }, { target: "Gracias", ref: "Merci" }, { target: "Por favor", ref: "S’il vous plaît" }, { target: "Hasta pronto", ref: "À bientôt" }], exercise: { question: "Comment dit-on « S’il vous plaît » en espagnol ?" } },
+        fr: { title: "Salutations du quotidien", content: "En français, on utilise « vous » par respect et « tu » entre proches.", vocab: [{ target: "Bonjour", ref: "Hello" }, { target: "Merci", ref: "Thank you" }, { target: "S’il vous plaît", ref: "Please" }, { target: "À bientôt", ref: "See you soon" }], exercise: { question: "How do you say « Thank you » in French?" } },
+        zh: { title: "日常问候", content: "En mandarin, les tons changent le sens d’une syllabe : écoute chaque mot attentivement.", vocab: [{ target: "你好", ref: "Bonjour" }, { target: "谢谢", ref: "Merci" }, { target: "请", ref: "S’il vous plaît" }, { target: "再见", ref: "Au revoir" }], exercise: { question: "Comment dit-on « Bonjour » en chinois ?" } },
+        ar: { title: "تحيات يومية", content: "L’arabe se lit de droite à gauche et comporte des expressions chaleureuses de bienvenue.", vocab: [{ target: "مرحبا", ref: "Bonjour" }, { target: "شكرا", ref: "Merci" }, { target: "من فضلك", ref: "S’il vous plaît" }, { target: "إلى اللقاء", ref: "À bientôt" }], exercise: { question: "Comment dit-on « Merci » en arabe ?" } },
+      };
+      setLesson({ ...(FALLBACKS[targetLanguage] ?? FALLBACKS.en!), id: 1 });
     } finally {
-      setIsLoadingLesson(false);
+      if (!isCancelled()) setIsLoadingLesson(false);
     }
   };
 
   useEffect(() => {
-    generateLesson();
-  }, [targetLanguage]);
+    let cancelled = false;
+    void generateLesson(() => cancelled);
+    return () => { cancelled = true; };
+  }, [targetLanguage, referenceLanguage, currentLevel]);
 
   if (!targetLanguage) {
     return (
@@ -95,9 +126,14 @@ export default function LearningPage({
     );
   }
 
+  const SPEECH_LANG: Record<string, string> = {
+    en: "en-US", fr: "fr-FR", ja: "ja-JP", it: "it-IT", de: "de-DE", es: "es-ES", zh: "zh-CN", ar: "ar-SA",
+  };
   const speak = (text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = targetLanguage === "en" ? "en-US" : targetLanguage === "fr" ? "fr-FR" : targetLanguage;
+    utterance.lang = SPEECH_LANG[targetLanguage] ?? targetLanguage;
     window.speechSynthesis.speak(utterance);
   };
 
@@ -131,10 +167,11 @@ export default function LearningPage({
 
   const completeLesson = () => {
     updateData(prev => {
+      const now = new Date().toISOString();
       const existing = prev.languageLearning.progress.find(p => p.languageCode === targetLanguage);
       const newProgress = existing 
-        ? prev.languageLearning.progress.map(p => p.languageCode === targetLanguage ? { ...p, lessonsCompleted: Math.min(p.lessonsCompleted + 1, p.totalLessons) } : p)
-        : [...prev.languageLearning.progress, { languageCode: targetLanguage, level: "Débutant", lessonsCompleted: 1, totalLessons: 10, lastPracticed: new Date().toISOString() }];
+        ? prev.languageLearning.progress.map(p => p.languageCode === targetLanguage ? { ...p, lessonsCompleted: Math.min(p.lessonsCompleted + 1, p.totalLessons), lastPracticed: now } : p)
+        : [...prev.languageLearning.progress, { languageCode: targetLanguage, level: currentLevel, lessonsCompleted: 1, totalLessons: 10, lastPracticed: now }];
       
       return {
         ...prev,
@@ -153,12 +190,15 @@ export default function LearningPage({
   return (
     <div className="learning-page">
       <div className="page-heading">
-        <button className="text-button" onClick={() => navigate("apprentissage-langues")}>
-          <Sym>arrow_back</Sym> Retour au Hub
-        </button>
-        <h1>Apprendre le {languages[currentTarget] || currentTarget}</h1>
-        <p className="page-description">Langue de référence : {languages[currentReference] || currentReference}</p>
+        <div>
+          <button type="button" className="text-button" onClick={() => navigate("apprentissage-langues")}>
+            <Sym>arrow_back</Sym> Retour au Hub
+          </button>
+          <h1>Apprendre le {languages[currentTarget] || currentTarget}</h1>
+          <p className="page-description">Langue de référence : {languages[currentReference] || currentReference}</p>
+        </div>
       </div>
+      {offlineMode && <div className="notice notice-info"><Sym>info</Sym><span>Le service IA n’est pas encore connecté. Tu utilises la leçon de démarrage hors ligne.</span></div>}
 
       {isLoadingLesson ? (
         <div className="lesson-card loading-state">
@@ -180,7 +220,7 @@ export default function LearningPage({
                 <div key={i} className="vocabulary-item">
                   <div className="vocab-row">
                     <strong>{v.target}</strong>
-                    <button className="icon-button small" onClick={() => speak(v.target)}>
+                    <button type="button" className="icon-button small" aria-label={`Écouter ${v.target}`} onClick={() => speak(v.target)}>
                       <Sym>volume_up</Sym>
                     </button>
                   </div>
@@ -210,7 +250,7 @@ export default function LearningPage({
                 <Btn onClick={checkWithAI} disabled={isChecking || !userAnswer.trim()}>
                   {isChecking ? "Vérification..." : "Vérifier avec l'IA"}
                 </Btn>
-                <Btn kind="secondary" onClick={generateLesson}>
+                <Btn kind="secondary" onClick={() => { void generateLesson(); }}>
                   <Sym>refresh</Sym> Autre leçon
                 </Btn>
               </div>

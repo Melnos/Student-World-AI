@@ -55,7 +55,7 @@ export function ProgressionPage({ account, shared, applications }: { account: Ac
       <section className="level-hero">
         <div className="level-ring" style={{ ["--p" as string]: filled ? into / 50 : 0 }}><div><small>{tr("progressLevel")}</small><strong><CountUp value={level} /></strong></div></div>
         <div className="level-info">
-          <div className="level-numbers"><div><strong><CountUp value={points} /></strong><span>{tr("progressTotalPoints")}</span></div><div><strong><CountUp value={points} /></strong><span>{tr("progressAvailablePoints")}</span></div><div><strong><CountUp value={unlocked.length} />/{ACHIEVEMENTS.length}</strong><span>{tr("progressUnlockedCount")}</span></div></div>
+          <div className="level-numbers"><div><strong><CountUp value={points} /></strong><span>{tr("progressTotalPoints")}</span></div><div><strong><CountUp value={Math.round((into / 50) * 100)} />%</strong><span>{language === "fr" ? "Vers le niveau suivant" : "To next level"}</span></div><div><strong><CountUp value={unlocked.length} />/{ACHIEVEMENTS.length}</strong><span>{tr("progressUnlockedCount")}</span></div></div>
           <div className="level-bar" aria-label={tr("progressBarLabel").replace("{points}", String(into))}><i style={{ width: filled ? `${(into / 50) * 100}%` : "0%" }} /></div>
           <p className="muted small">{tr("progressPointsToNext").replace("{points}", String(50 - into)).replace("{level}", String(level + 1))}</p>
           <button type="button" className="button button-secondary" disabled title={tr("progressComingSoon")}>{tr("progressPremiumComingSoon")}</button>

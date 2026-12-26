@@ -80,6 +80,8 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
   const [deposit, setDeposit] = useState(false);
   const [newCat, setNewCat] = useState(false);
   const [catName, setCatName] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const categories = [...BUILTIN_CATEGORIES, ...shared.categories];
   const categoryName = (category: Category) => {
     const index = BUILTIN_CATEGORIES.findIndex((builtin) => builtin.id === category.id);
@@ -90,6 +92,7 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
     .sort((a, b) => b.depositedAt.localeCompare(a.depositedAt));
 
   useEffect(() => {
+    if (!supabase) return;
     let active = true;
     void (async () => {
       for (const item of shared.library) {
@@ -104,10 +107,11 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       if (active) notify(error instanceof Error ? error.message : tr("libraryLegacyTransferFailed"));
     });
     return () => { active = false; };
-  }, [account.id, shared.library]);
+  }, [account.id, shared.library.length]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (uploading) return;
     const form = e.currentTarget; const f = new FormData(form);
     const file = f.get("file");
     if (!(file instanceof File) || file.size === 0) { notify(tr("libraryChooseFile")); return; }
@@ -117,12 +121,18 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       id: makeId(), title: v("title"), categoryId: v("category"), author: v("author") || "Auteur inconnu", depositorId: account.id, depositorName: account.name,
       depositedAt: new Date().toISOString(), description: v("description"), subject: v("subject"), year: v("year"), language: v("language"), fileName: file.name, fileSize: file.size,
     };
-    try { await uploadLibraryFile(item.id, file, file.name); } catch (error) {
+    setUploading(true);
+    try {
+      await uploadLibraryFile(item.id, file, file.name);
+      update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
+      form.reset();
+      setDeposit(false);
+      notify(tr("libraryDocumentDeposited"));
+    } catch (error) {
       notify(error instanceof Error ? error.message : tr("libraryUploadFailed"));
-      return;
+    } finally {
+      setUploading(false);
     }
-    update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
-    setDeposit(false); notify(tr("libraryDocumentDeposited"));
   }
   function createCategory(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -143,7 +153,6 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
     }
   }
   async function remove(i: LibraryItem) {
-    if (!window.confirm(tr("libraryConfirmDelete").replace("{title}", i.title))) return;
     try {
       await deleteLibraryFile(i.id);
     } catch (error) {
@@ -151,6 +160,7 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       return;
     }
     update((s) => ({ ...s, library: s.library.filter((x) => x.id !== i.id) }));
+    setConfirmDeleteId("");
   }
 
   return (<>
@@ -167,7 +177,7 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
         <button type="button" className="category-tile category-new" onClick={() => setNewCat(true)}><span className="category-icon"><Sym>add</Sym></span><strong>{tr("libraryNewCategory")}</strong><small>{tr("libraryIconAdapts")}</small></button>
       </div>
       <section className="card"><div className="section-title-row"><div><p className="eyebrow">{tr("libraryRecent")}</p><h2>{tr("libraryLatestDeposits")}</h2></div></div>
-        {shared.library.length ? <div className="record-list">{shared.library.slice(0, 5).map((i) => <article className="record-card" key={i.id}><span className="record-icon"><Sym>{categories.find((c) => c.id === i.categoryId)?.icon ?? "folder"}</Sym></span><div className="record-details"><h3>{i.title}</h3><p>{i.depositorName} · {dateLabel(i.depositedAt, language)}</p></div></article>)}</div>
+        {shared.library.length ? <div className="record-list">{[...shared.library].sort((a, b) => b.depositedAt.localeCompare(a.depositedAt)).slice(0, 5).map((i) => <article className="record-card" key={i.id}><span className="record-icon"><Sym>{categories.find((c) => c.id === i.categoryId)?.icon ?? "folder"}</Sym></span><div className="record-details"><h3>{i.title}</h3><p>{i.depositorName} · {dateLabel(i.depositedAt, language)}</p></div></article>)}</div>
           : <Empty icon="auto_stories" title={tr("libraryEmpty")} text={tr("libraryEmptyFirstDocument")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} />}
       </section>
     </>)}
@@ -182,7 +192,11 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
             {i.description && <p>{i.description}</p>}</div>
           <div className="record-actions">
             <Btn kind="secondary" onClick={() => { void download(i); }}>{tr("libraryDownload")}</Btn>
-            {i.depositorId === account.id && <Btn kind="quiet" onClick={() => remove(i)}>{tr("libraryDelete")}</Btn>}
+            {i.depositorId === account.id && (confirmDeleteId === i.id ? (
+              <><Btn kind="danger" onClick={() => { void remove(i); }}>{tr("libraryDelete")}</Btn><Btn kind="quiet" onClick={() => setConfirmDeleteId("")}>{language === "fr" ? "Annuler" : "Cancel"}</Btn></>
+            ) : (
+              <Btn kind="quiet" onClick={() => setConfirmDeleteId(i.id)}>{tr("libraryDelete")}</Btn>
+            ))}
           </div>
         </article>))}</div> : <section className="card"><Empty icon={current.icon} title={tr("libraryNothingHere")} text={tr("libraryBeFirst")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} /></section>}
     </>)}
@@ -199,7 +213,7 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
         <Field label={tr("libraryLanguageOptional")}><input name="language" maxLength={40} /></Field>
         <Field label={tr("libraryDescriptionOptional")}><textarea name="description" rows={3} maxLength={500} /></Field>
         <p className="muted small">{tr("libraryAutoDetails").replace("{name}", account.name)}</p>
-        <div><Btn type="submit">{tr("libraryDeposit")}</Btn></div>
+        <div><Btn type="submit" disabled={uploading}>{uploading ? (language === "fr" ? "Envoi…" : "Uploading…") : tr("libraryDeposit")}</Btn></div>
       </form></Modal>}
     {newCat && <Modal title={tr("libraryNewCategory")} onClose={() => setNewCat(false)}>
       <form className="form-stack" onSubmit={createCategory}>

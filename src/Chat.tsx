@@ -31,7 +31,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
   const found = search.trim() ? others.filter((a) => `${a.name} ${a.email}`.toLowerCase().includes(search.toLowerCase())).slice(0, 6) : [];
 
   useEffect(() => { if (context) setOpenId(context); }, [context]);
-  useEffect(() => { setSelectedFile(null); setViewOnce(false); }, [openId]);
+  useEffect(() => { setSelectedFile(null); setViewOnce(false); setSelectedMessages(new Set()); setEditingId(null); setEditValue(""); }, [openId]);
   useEffect(() => {
     if (!open) return;
     endRef.current?.scrollIntoView({ block: "end" });
@@ -41,9 +41,16 @@ export default function ChatPage({ account, shared, update, notify, context, onN
   }, [open?.id, open?.messages.length]);
 
   function startWith(otherId: string) {
-    let id = "";
-    update((s) => { const r = ensureDirectThread(s, account.id, otherId); id = r.threadId; return r.shared; });
-    window.setTimeout(() => { setOpenId(id); setSearch(""); }, 0);
+    const r = ensureDirectThread(shared, account.id, otherId);
+    const created = r.shared !== shared ? r.shared.threads[0] : undefined;
+    if (created) {
+      update((s) => {
+        const exists = s.threads.some((t) => t.kind === "direct" && t.memberIds.length === 2 && t.memberIds.includes(account.id) && t.memberIds.includes(otherId));
+        return exists ? s : { ...s, threads: [created, ...s.threads] };
+      });
+    }
+    setOpenId(r.threadId);
+    setSearch("");
   }
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -88,26 +95,34 @@ export default function ChatPage({ account, shared, update, notify, context, onN
       const result = await backendRequest<{ url: string }>(`/api/chat/attachments/${encodeURIComponent(threadId)}/${encodeURIComponent(message.id)}/download-url`);
       setAttachmentUrls((current) => ({ ...current, [message.id]: result.url }));
       if (attachment.viewOnce) {
-        update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, messages: t.messages.map((m) => m.id === message.id ? { ...m, attachment: { ...m.attachment!, expiresAt: new Date(0).toISOString() } } : m) } : t)) }));
+        update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === threadId ? { ...t, messages: t.messages.map((m) => m.id === message.id && m.attachment ? { ...m, attachment: { ...m.attachment, expiresAt: new Date(0).toISOString() } } : m) } : t)) }));
       }
     } catch (error) {
       notify(error instanceof Error ? error.message : "Cette pièce jointe n’a pas pu être ouverte.");
     }
   }
-  function toggleSelect(messageId: string) {
+  function toggleSelect(message: ChatMessage) {
+    if (message.authorId !== account.id) return;
     const next = new Set(selectedMessages);
-    if (next.has(messageId)) next.delete(messageId); else next.add(messageId);
+    if (next.has(message.id)) next.delete(message.id); else next.add(message.id);
     setSelectedMessages(next);
   }
 
   function deleteMessages(ids: string[]) {
-    update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === openId ? { ...t, messages: t.messages.filter((m) => !ids.includes(m.id)) } : t)) }));
+    const allowed = new Set(
+      (open?.messages ?? []).filter((m) => m.authorId === account.id && ids.includes(m.id)).map((m) => m.id),
+    );
+    if (!allowed.size) { setSelectedMessages(new Set()); return; }
+    update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === openId ? { ...t, messages: t.messages.filter((m) => !allowed.has(m.id)) } : t)) }));
     setSelectedMessages(new Set());
   }
 
   function editMessage(id: string, text: string) {
-    update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === openId ? { ...t, messages: t.messages.map((m) => m.id === id ? { ...m, text } : m) } : t)) }));
+    const trimmed = text.trim();
+    if (!trimmed) { notify("Le message ne peut pas être vide."); return; }
+    update((s) => ({ ...s, threads: s.threads.map((t) => (t.id === openId ? { ...t, messages: t.messages.map((m) => m.id === id && m.authorId === account.id ? { ...m, text: trimmed } : m) } : t)) }));
     setEditingId(null);
+    setEditValue("");
   }
   function createGroup(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -144,14 +159,14 @@ export default function ChatPage({ account, shared, update, notify, context, onN
             const url = attachmentUrls[m.id];
             const expired = attachment ? Date.parse(attachment.expiresAt) <= Date.now() : false;
             const isSelected = selectedMessages.has(m.id);
-            return <div key={m.id} className={`bubble ${m.authorId === account.id ? "me" : ""} ${isSelected ? "selected" : ""}`} onClick={() => toggleSelect(m.id)}>
+            return <div key={m.id} className={`bubble ${m.authorId === account.id ? "me" : ""} ${isSelected ? "selected" : ""}`} onClick={() => toggleSelect(m)}>
               {open.kind === "group" && m.authorId !== account.id && <small>{nameOf(m.authorId)}</small>}
               {editingId === m.id ? (
-                <div className="edit-box"><textarea value={editValue} onChange={(e) => setEditValue(e.target.value)} /><Btn onClick={() => editMessage(m.id, editValue)}>OK</Btn></div>
+                <div className="edit-box" onClick={(e) => e.stopPropagation()}><textarea value={editValue} onChange={(e) => setEditValue(e.target.value)} maxLength={1000} /><div className="record-actions"><Btn onClick={() => editMessage(m.id, editValue)}>OK</Btn><Btn kind="quiet" onClick={() => { setEditingId(null); setEditValue(""); }}>Annuler</Btn></div></div>
               ) : (
                 <>
                   {m.text && <p>{m.text}</p>}
-                  {attachment && !expired && <div className="chat-attachment">
+                  {attachment && !expired && <div className="chat-attachment" onClick={(e) => e.stopPropagation()}>
                     {url && attachment.contentType.startsWith("image/") ?
                       <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={attachment.name} /><small>{attachment.name}</small></a> :
                       url ? <a href={url} target="_blank" rel="noreferrer" download={attachment.name}>{attachment.name} · Ouvrir</a> :
@@ -159,9 +174,12 @@ export default function ChatPage({ account, shared, update, notify, context, onN
                   </div>}
                 </>
               )}
-              <div className="bubble-actions">
-                {m.authorId === account.id && !editingId && <><button onClick={() => { setEditingId(m.id); setEditValue(m.text); }}>Modifier</button><button onClick={() => deleteMessages([m.id])}>Supprimer</button></>}
-                <button onClick={() => navigator.clipboard.writeText(m.text)}>Copier</button>
+              <div className="bubble-actions" onClick={(e) => e.stopPropagation()}>
+                {m.authorId === account.id && !editingId && <><button type="button" onClick={() => { setEditingId(m.id); setEditValue(m.text); }}>Modifier</button><button type="button" onClick={() => deleteMessages([m.id])}>Supprimer</button></>}
+                <button type="button" onClick={() => {
+                  if (!navigator.clipboard?.writeText) { notify("Impossible de copier le message."); return; }
+                  void navigator.clipboard.writeText(m.text).then(() => notify("Message copié.")).catch(() => notify("Impossible de copier le message."));
+                }}>Copier</button>
               </div>
               <time>{time(m.at)}</time>
             </div>;
@@ -170,7 +188,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
           {selectedFile && <div className="chat-file-pending"><span><Sym>attach_file</Sym>{selectedFile.name}</span><label><input type="checkbox" checked={viewOnce} onChange={(e) => setViewOnce(e.target.checked)} /> Vue unique</label><button type="button" onClick={() => { setSelectedFile(null); setViewOnce(false); }} aria-label="Retirer la pièce jointe">×</button></div>}
           <form className="chat-input" onSubmit={(event) => { void send(event); }}>
             <textarea name="text" placeholder="Écris un message…" aria-label="Message" autoComplete="off" maxLength={1000} rows={1} disabled={sending} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-            <label className="icon-button chat-attach" title="Joindre un fichier" aria-label="Joindre un fichier"><Sym>attach_file</Sym><input className="cache" type="file" onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)} /></label>
+            <label className="icon-button chat-attach" title="Joindre un fichier" aria-label="Joindre un fichier"><Sym>attach_file</Sym><input className="cache" type="file" onChange={(event) => { setSelectedFile(event.target.files?.[0] ?? null); event.target.value = ""; }} /></label>
             <Btn type="submit" disabled={sending}>{sending ? "Envoi…" : "Envoyer"}</Btn>
           </form>
         </>) : <Empty icon="chat" title="Choisis une conversation" text="Tu peux écrire aux étudiants, aux organisations et à l’équipe d’administration." action={<Btn kind="secondary" onClick={() => onNavigate("communaute")}>Voir l’entraide</Btn>} />}

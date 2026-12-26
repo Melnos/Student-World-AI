@@ -5,7 +5,7 @@ import type { Account, ApplicantStatus, OfferKind, OfferStatus, OrgOffer, Receiv
 import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, countryNames } from "./families";
 import type { PageId } from "./types";
-import { Badge, Btn, Empty, Field, Heading, Modal, Notice, Stat, dateLabel } from "./ui";
+import { Badge, Btn, Empty, Field, Heading, Modal, Notice, Stat, dateLabel, safeHttpUrl } from "./ui";
 
 export type SpaceProps = { account: Account; shared: Shared; update: (fn: (s: Shared) => Shared) => void; notify: (m: string) => void; onNavigate: (p: PageId, contextId?: string) => void };
 const EYEBROW = "Student World AI · Espace organisation";
@@ -74,7 +74,15 @@ export function OrgProfile({ account, update, notify }: SpaceProps) {
     e.preventDefault();
     const f = new FormData(e.currentTarget); const v = (k: string) => String(f.get(k) ?? "").trim();
     if (!org) return;
-    update((s) => addLog({ ...s, accounts: s.accounts.map((a) => a.id === account.id ? { ...a, name: v("name"), org: { ...org, type: v("type"), country: v("country"), website: v("website"), contact: v("contact"), description: v("description") } } : a) }, account.email, "Profil de l’organisation modifié"));
+    const rawSite = v("website");
+    const website = rawSite ? safeHttpUrl(rawSite) : "";
+    if (rawSite && !website) { notify("Indique une adresse web valide commençant par http:// ou https://."); return; }
+    const nextName = v("name");
+    update((s) => addLog({
+      ...s,
+      accounts: s.accounts.map((a) => a.id === account.id ? { ...a, name: nextName, org: { ...org, type: v("type"), country: v("country"), website: website ?? "", contact: v("contact"), description: v("description") } } : a),
+      offers: s.offers.map((o) => o.ownerId === account.id ? { ...o, organizer: nextName } : o),
+    }, account.email, "Profil de l’organisation modifié"));
     notify("Profil de l’organisation enregistré.");
   }
   if (!org) return null;
@@ -101,8 +109,13 @@ export function OrgPublish({ account, shared, update, notify, onNavigate }: Spac
     e.preventDefault(); setError("");
     const f = new FormData(e.currentTarget); const v = (k: string) => String(f.get(k) ?? "").trim();
     if (blocked) { setError("Ton organisation doit d’abord être vérifiée."); return; }
-    const offer: OrgOffer = { id: makeId(), ownerId: account.id, organizer: account.name, title: v("title"), kind: v("kind") as OfferKind, field: v("field"), country: v("country"), deadline: v("deadline"), officialUrl: v("url"), description: v("description"), status: "En attente", createdAt: new Date().toISOString(), reviewNote: "", reviewedAt: "" };
+    const url = safeHttpUrl(v("url"));
+    if (!url) { setError("Indique un lien officiel valide (http:// ou https://)."); return; }
+    const deadline = v("deadline");
+    if (deadline && deadline < new Date().toISOString().slice(0, 10)) { setError("La date limite ne peut pas être dans le passé."); return; }
+    const offer: OrgOffer = { id: makeId(), ownerId: account.id, organizer: account.name, title: v("title"), kind: v("kind") as OfferKind, field: v("field"), country: v("country"), deadline, officialUrl: url, description: v("description"), status: "En attente", createdAt: new Date().toISOString(), reviewNote: "", reviewedAt: "" };
     update((s) => addLog({ ...s, offers: [offer, ...s.offers] }, account.email, `Offre soumise : ${offer.title}`));
+    e.currentTarget.reset();
     notify("Offre envoyée pour validation.");
     onNavigate("organisation-offres");
   }
@@ -127,27 +140,74 @@ export function OrgPublish({ account, shared, update, notify, onNavigate }: Spac
 
 export function OrgOffers({ account, shared, update, notify, onNavigate }: SpaceProps) {
   const [filter, setFilter] = useState("Toutes");
+  const [confirmAction, setConfirmAction] = useState<{ id: string; kind: "withdraw" | "remove" } | null>(null);
+  const [editing, setEditing] = useState<OrgOffer | null>(null);
+  const [editError, setEditError] = useState("");
   const mine = shared.offers.filter((o) => o.ownerId === account.id && (filter === "Toutes" || o.status === filter));
   function withdraw(o: OrgOffer) {
     update((s) => addLog({ ...s, offers: s.offers.map((x) => (x.id === o.id ? { ...x, status: "Retirée" } : x)), verified: s.verified.filter((v) => v.id !== o.id) }, account.email, `Offre retirée : ${o.title}`));
+    setConfirmAction(null);
     notify("Offre retirée.");
   }
   function remove(o: OrgOffer) {
     update((s) => addLog({ ...s, offers: s.offers.filter((x) => x.id !== o.id), verified: s.verified.filter((v) => v.id !== o.id) }, account.email, `Offre supprimée : ${o.title}`));
+    setConfirmAction(null);
+    notify("Offre supprimée.");
+  }
+  function saveEdit(e: FormEvent<HTMLFormElement>, target: OrgOffer) {
+    e.preventDefault(); setEditError("");
+    const f = new FormData(e.currentTarget); const v = (k: string) => String(f.get(k) ?? "").trim();
+    const url = safeHttpUrl(v("url"));
+    if (!url) { setEditError("Indique un lien officiel valide (http:// ou https://)."); return; }
+    const deadline = v("deadline");
+    if (deadline && deadline < new Date().toISOString().slice(0, 10)) { setEditError("La date limite ne peut pas être dans le passé."); return; }
+    if (target.status === "En attente") {
+      update((s) => addLog({
+        ...s,
+        offers: s.offers.map((x) => x.id === target.id ? { ...x, title: v("title"), kind: v("kind") as OfferKind, field: v("field"), country: v("country"), deadline, officialUrl: url, description: v("description") } : x),
+      }, account.email, `Offre modifiée : ${v("title")}`));
+      notify("Offre mise à jour.");
+    } else {
+      const resubmitted: OrgOffer = {
+        id: makeId(), ownerId: account.id, organizer: account.name, title: v("title"), kind: v("kind") as OfferKind, field: v("field"), country: v("country"), deadline, officialUrl: url, description: v("description"),
+        status: "En attente", createdAt: new Date().toISOString(), reviewNote: "", reviewedAt: "",
+      };
+      update((s) => addLog({ ...s, offers: [resubmitted, ...s.offers] }, account.email, `Offre resoumise : ${resubmitted.title}`));
+      notify("Nouvelle version envoyée pour validation.");
+    }
+    setEditing(null);
   }
   return (<>
     <Heading eyebrow={EYEBROW} title="Gestion des offres" description="Suis l’état de tes publications." action={<Btn onClick={() => onNavigate("organisation-publier")}>Publier une offre</Btn>} />
     <div className="filter-row">{["Toutes", "En attente", "Validée", "Refusée", "Retirée"].map((s) => <button key={s} type="button" className={`chip-button ${filter === s ? "on" : ""}`} onClick={() => setFilter(s)}>{s}</button>)}</div>
     {mine.length ? <div className="record-list">{mine.map((o) => {
       const count = shared.received.filter((r) => r.offerId === o.id).length;
+      const confirmingWithdraw = confirmAction?.id === o.id && confirmAction.kind === "withdraw";
+      const confirmingRemove = confirmAction?.id === o.id && confirmAction.kind === "remove";
       return (<article className="record-card" key={o.id}>
         <div className="record-details"><h3>{o.title}</h3><p>{o.kind} · {o.field} · date limite {dateLabel(o.deadline)}</p>
           {o.reviewNote && <p className="muted">Note de l’équipe : {o.reviewNote}</p>}<p className="muted">{count} candidature(s)</p></div>
         <div className="record-actions"><Badge tone={offerTone(o.status)}>{o.status}</Badge>
-          {o.status === "Validée" && <Btn kind="secondary" onClick={() => withdraw(o)}>Retirer</Btn>}
-          {o.status !== "Validée" && <Btn kind="quiet" onClick={() => remove(o)}>Supprimer</Btn>}</div>
+          {o.status !== "Validée" && <Btn kind="secondary" onClick={() => { setEditError(""); setEditing(o); }}>{o.status === "En attente" ? "Modifier" : "Corriger et resoumettre"}</Btn>}
+          {o.status === "Validée" && (confirmingWithdraw ? <><Btn kind="danger" onClick={() => withdraw(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="secondary" onClick={() => setConfirmAction({ id: o.id, kind: "withdraw" })}>Retirer</Btn>)}
+          {o.status !== "Validée" && (confirmingRemove ? <><Btn kind="danger" onClick={() => remove(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="quiet" onClick={() => setConfirmAction({ id: o.id, kind: "remove" })}>Supprimer</Btn>)}</div>
       </article>);
     })}</div> : <section className="card"><Empty icon="work_outline" title="Aucune offre" text="Publie ta première opportunité pour toucher les étudiants." action={<Btn onClick={() => onNavigate("organisation-publier")}>Publier une offre</Btn>} /></section>}
+    {editing && <Modal title={editing.status === "En attente" ? "Modifier l’offre" : "Corriger et resoumettre l’offre"} onClose={() => setEditing(null)}>
+      <form className="form-stack" onSubmit={(e) => saveEdit(e, editing)}>
+        <Field label="Titre"><input name="title" defaultValue={editing.title} required maxLength={140} /></Field>
+        <div className="form-grid">
+          <Field label="Type d’opportunité"><select name="kind" defaultValue={editing.kind}>{OFFER_KINDS.map((k) => <option key={k}>{k}</option>)}</select></Field>
+          <Field label="Domaine"><select name="field" defaultValue={editing.field}><option>Tous domaines</option>{FAMILIES.map((f) => <option key={f}>{f}</option>)}</select></Field>
+          <Field label="Pays"><input name="country" list="edit-countries" defaultValue={editing.country} required /><datalist id="edit-countries">{COUNTRIES.map((c) => <option key={c} value={c} />)}</datalist></Field>
+          <Field label="Date limite"><input name="deadline" type="date" defaultValue={editing.deadline} required min={new Date().toISOString().slice(0, 10)} /></Field>
+        </div>
+        <Field label="Lien officiel"><input name="url" type="url" defaultValue={editing.officialUrl} required /></Field>
+        <Field label="Description, conditions et profil recherché"><textarea name="description" rows={4} defaultValue={editing.description} required maxLength={1500} /></Field>
+        {editError && <p className="form-error" role="alert">{editError}</p>}
+        <div className="form-actions"><Btn kind="secondary" onClick={() => setEditing(null)}>Annuler</Btn><Btn type="submit">{editing.status === "En attente" ? "Enregistrer" : "Envoyer la nouvelle version"}</Btn></div>
+      </form>
+    </Modal>}
   </>);
 }
 
@@ -157,7 +217,7 @@ export function OrgApplications({ account, shared, update, notify }: SpaceProps)
   const [openId, setOpenId] = useState("");
   const mineOffers = shared.offers.filter((o) => o.ownerId === account.id);
   const list = shared.received.filter((r) => r.ownerId === account.id && (!offerFilter || r.offerId === offerFilter) && (!statusFilter || r.status === statusFilter));
-  const current = shared.received.find((r) => r.id === openId) ?? null;
+  const current = shared.received.find((r) => r.id === openId && r.ownerId === account.id) ?? null;
   function save(e: FormEvent<HTMLFormElement>, r: ReceivedApplication) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -223,6 +283,6 @@ export function OrgSettings(props: SpaceProps) {
   return (<>
     <Heading eyebrow={EYEBROW} title="Paramètres" description="Sécurité et informations du compte." />
     <div className="dashboard-grid"><PasswordCard notify={props.notify} />
-      <section className="card"><p className="eyebrow">Compte</p><h2>{props.account.email}</h2><p>Créé le {dateLabel(props.account.createdAt)}. Session ouverte sur cet appareil, fermée automatiquement après 12 heures.</p></section></div>
+      <section className="card"><p className="eyebrow">Compte</p><h2>{props.account.email}</h2><p>Créé le {dateLabel(props.account.createdAt)}. Session sécurisée via Firebase Authentication.</p></section></div>
   </>);
 }

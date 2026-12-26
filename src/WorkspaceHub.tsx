@@ -20,6 +20,7 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState("");
   const [help, setHelp] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [audience, setAudience] = useState<string[]>([]);
   const project = shared.projects.find((p) => p.id === context) ?? null;
   const mine = shared.projects.filter((p) => p.ownerId === account.id);
@@ -67,9 +68,9 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
     update((s) => ({ ...s, projects: s.projects.map((x) => (x.id === p.id ? { ...x, files: x.files.filter((y) => y.id !== f.id) } : x)) }));
   }
   async function removeProject(p: Project) {
-    if (!window.confirm(tr("workspaceConfirmDelete").replace("{name}", p.name))) return;
     for (const f of p.files) await removeBlob(`prj:${f.id}`);
     update((s) => addLog({ ...s, projects: s.projects.filter((x) => x.id !== p.id) }, account.email, `Projet supprimé : ${p.name}`));
+    setConfirmDelete(false);
     onNavigate("espace-travail");
   }
   function toggleVisibility(p: Project) {
@@ -110,7 +111,7 @@ export default function WorkspaceHub({ account, shared, update, notify, onNaviga
       <section className="card"><h2>{tr("workspaceFiles")}</h2>{project.files.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>{tr("workspaceFile")}</th><th>{tr("workspaceSize")}</th><th>{tr("workspaceStored")}</th><th /></tr></thead><tbody>
         {project.files.map((f) => <tr key={f.id}><td><Sym>description</Sym> {f.path}</td><td>{sizeLabel(f.size)}</td><td>{sizeLabel(f.packedSize)} {f.gz && <Badge tone="ok">{tr("workspaceCompressed")}</Badge>}</td><td className="row-actions"><Btn kind="secondary" onClick={() => void fileDownload(f)}>{tr("workspaceDownload")}</Btn>{owner && <Btn kind="quiet" onClick={() => void removeFile(project, f)}>{tr("workspaceRemove")}</Btn>}</td></tr>)}
       </tbody></table></div> : <Empty icon="folder_open" title={tr("workspaceNoFiles")} text={owner ? tr("workspaceUploadToKeep") : tr("workspaceNoFilesFromOwner")} />}</section>
-      {owner && <section className="card"><h2>{tr("workspaceSensitiveZone")}</h2><Btn kind="danger" onClick={() => void removeProject(project)}>{tr("workspaceDeleteProject")}</Btn></section>}
+      {owner && <section className="card"><h2>{tr("workspaceSensitiveZone")}</h2><div className="record-actions">{confirmDelete ? <><Btn kind="danger" onClick={() => void removeProject(project)}>{tr("workspaceDeleteProject")}</Btn><Btn kind="quiet" onClick={() => setConfirmDelete(false)}>{language === "fr" ? "Annuler" : "Cancel"}</Btn></> : <Btn kind="danger" onClick={() => setConfirmDelete(true)}>{tr("workspaceDeleteProject")}</Btn>}</div></section>}
       {help && <Modal title={tr("workspaceAskForHelp")} onClose={() => setHelp(false)}>
         <form className="form-stack" onSubmit={(e) => sendHelp(e, project)}>
           <Field label={tr("workspaceQuestion")}><input name="title" required maxLength={140} defaultValue={tr("workspaceNeedHelpOn").replace("{name}", project.name)} /></Field>

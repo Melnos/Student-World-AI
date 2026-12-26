@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { addLog, type Role, type Shared, homePage, loadShared } from "./accounts";
+import { addLog, passwordProblem, type Role, type Shared, homePage, loadShared } from "./accounts";
 import { FAMILIES, SPECIALTIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { SocialButtons } from "./social";
@@ -123,6 +123,8 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     e.preventDefault(); setError("");
     const f = new FormData(e.currentTarget);
     const password = String(f.get("password") ?? "");
+    const problem = passwordProblem(password);
+    if (problem) { setError(problem); return; }
     if (password !== String(f.get("confirm") ?? "")) { setError(tr("authPasswordMismatch")); return; }
     const field = familyValue(get(f, "field"));
     if (signupType === "student" && !field) {
@@ -149,7 +151,19 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setCtx({ email, ...(migrationInfo ? { info: migrationInfo } : {}) });
       onNavigate("verification-email");
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authSignupFailed"));
+      let message = tr("authSignupFailed");
+      if (error instanceof Error) {
+        if (error.message.includes("auth/email-already-in-use")) {
+          message = language === "fr" ? "Cette adresse e-mail est déjà utilisée." : "This email address is already in use.";
+        } else if (error.message.includes("auth/weak-password")) {
+          message = language === "fr" ? "Le mot de passe choisi est trop faible." : "The chosen password is too weak.";
+        } else if (error.message.includes("auth/invalid-email")) {
+          message = language === "fr" ? "Adresse e-mail invalide." : "Invalid email address.";
+        } else {
+          message = error.message;
+        }
+      }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -164,6 +178,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       const existing = shared.accounts.find((account) => account.id === user.uid || account.email === user.email);
       if (!existing) throw new Error(tr("authProfileMissing"));
       await provisionAccount(existing.role === "organization" ? "organization" : "student", {});
+      await user.getIdTokenResult(true);
       const loaded = await loadShared();
       const account = loaded.accounts.find((item) => item.id === user.uid);
       if (!account) throw new Error(tr("authProfileMissingAfterVerify"));
@@ -209,6 +224,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setSocial(tr("authProviderNotConfigured").replace("{provider}", provider));
       return;
     }
+    setError("");
     setSocial("");
     setBusy(true);
     try {
@@ -220,7 +236,8 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
         return;
       }
       const name = user.displayName || user.email.split("@")[0] || "Étudiant";
-      await provisionAccount(signupType, { name, ...(signupType === "organization" ? { organization: name } : {}) });
+      const effectiveRole = view === "inscription" ? signupType : "student";
+      await provisionAccount(effectiveRole, { name, ...(effectiveRole === "organization" ? { organization: name } : {}) });
       const loaded = await loadShared();
       const account = loaded.accounts.find((item) => item.id === user.uid);
       if (!account) throw new Error(tr("authProfileProvisionFailed"));
@@ -229,7 +246,34 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(account.role));
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authProviderLoginFailed").replace("{provider}", provider));
+      let message = tr("authProviderLoginFailed").replace("{provider}", provider);
+      if (error instanceof Error) {
+        const host = window.location.hostname;
+        if (error.message.includes("auth/unauthorized-domain")) {
+          message = language === "fr"
+            ? `Ce domaine (${host}) n’est pas autorisé dans Firebase. Ajoute-le dans Firebase Console → Authentication → Settings → Domaines autorisés.`
+            : `This domain (${host}) is not authorized in Firebase. Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
+        } else if (error.message.includes("auth/popup-blocked")) {
+          message = language === "fr"
+            ? "La fenêtre de connexion a été bloquée par le navigateur. Autorise les fenêtres pop-up pour ce site puis réessaie."
+            : "The sign-in popup was blocked by your browser. Allow popups for this site and try again.";
+        } else if (error.message.includes("auth/popup-closed-by-user") || error.message.includes("auth/cancelled-popup-request")) {
+          message = language === "fr"
+            ? "La fenêtre de connexion a été fermée avant la fin."
+            : "The sign-in window was closed before completing.";
+        } else if (error.message.includes("auth/account-exists-with-different-credential")) {
+          message = language === "fr"
+            ? "Un compte existe déjà avec cette adresse e-mail via une autre méthode de connexion."
+            : "An account already exists with this email using a different sign-in method.";
+        } else if (error.message.includes("auth/operation-not-allowed")) {
+          message = language === "fr"
+            ? `La connexion avec ${provider} n’est pas activée dans Firebase Console → Authentication → Sign-in method.`
+            : `${provider} sign-in is not enabled in Firebase Console → Authentication → Sign-in method.`;
+        } else {
+          message = error.message;
+        }
+      }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -295,7 +339,10 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
                 </Field>
                 <Field label={tr("authSpecialtyOptional")}>
                   <input name="specialty" list="specialties" maxLength={120} />
-                  <datalist id="specialties">{(SPECIALTIES[family] ?? []).map((specialty) => <option key={specialty} value={tr(`authSpecialtyOption${SPECIALTY_OPTIONS.indexOf(specialty)}`)} />)}</datalist>
+                  <datalist id="specialties">{(SPECIALTIES[family] ?? []).map((specialty) => {
+                    const idx = SPECIALTY_OPTIONS.indexOf(specialty);
+                    return <option key={specialty} value={idx >= 0 ? tr(`authSpecialtyOption${idx}`) : specialty} />;
+                  })}</datalist>
                 </Field>
               </>) : (<>
                 <Field label={tr("authOrganizationName")}><input name="name" required maxLength={120} /></Field>
@@ -333,6 +380,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
             <p className="muted">{tr("authEnterAccountEmail")}</p>
             <form className="form-stack" onSubmit={onForgot}>
               <Field label={tr("authEmail")}><input name="email" type="email" required /></Field>
+              {err}
               <Btn type="submit" disabled={busy}>{busy ? tr("authSending") : tr("authSendLink")}</Btn>
             </form>
             {ctx.info && <Notice>{ctx.info}</Notice>}

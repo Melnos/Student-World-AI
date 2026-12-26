@@ -172,7 +172,7 @@ export function homePage(role: Role): PageId {
   return "tableau-de-bord";
 }
 
-const STUDENT_PAGES: PageId[] = ["tableau-de-bord", "opportunites", "detail-offre", "suivi-candidatures", "calendrier", "bibliotheque", "espace-travail", "assistant-ia", "communaute", "messages", "progression", "notifications", "parametres", "apprentissage-langues"];
+const STUDENT_PAGES: PageId[] = ["tableau-de-bord", "opportunites", "detail-offre", "suivi-candidatures", "calendrier", "bibliotheque", "espace-travail", "assistant-ia", "communaute", "messages", "progression", "notifications", "parametres", "apprentissage-langues", "lecon-langue"];
 const ORG_PAGES: PageId[] = ["espace-organisation", "organisation-profil", "organisation-publier", "organisation-offres", "candidatures-recues", "organisation-statistiques", "organisation-notifications", "organisation-parametres"];
 const ADMIN_PAGES: PageId[] = ["administration", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres"];
 const SUPER_PAGES: PageId[] = ["admin-administrateurs", "admin-outils"];

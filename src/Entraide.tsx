@@ -52,8 +52,11 @@ export default function HelpHub({ account, shared, update, notify, onNavigate }:
     e.preventDefault();
     const form = e.currentTarget; const f = new FormData(form); const projectId = String(f.get("project") ?? "");
     const post: HelpPost = { id: makeId(), authorId: account.id, authorName: account.name, authorField: field, title: String(f.get("title") ?? "").trim(), detail: String(f.get("detail") ?? "").trim(), audience, projectId: projectId || undefined, createdAt: new Date().toISOString(), helpers: [], closed: false };
-    if (projectId) update((s) => ({ ...s, projects: s.projects.map((p) => (p.id === projectId ? { ...p, visibility: "Public" } : p)) }));
-    update((s) => addLog({ ...s, posts: [post, ...s.posts] }, account.email, `Entraide : ${post.title}`));
+    update((s) => addLog({
+      ...s,
+      projects: projectId ? s.projects.map((p) => (p.id === projectId ? { ...p, visibility: "Public" } : p)) : s.projects,
+      posts: [post, ...s.posts],
+    }, account.email, `Entraide : ${post.title}`));
     form.reset(); setAudience([]); setTab("mine"); notify(audience.length ? tr("helpSentToFields") : tr("helpSentToEveryone"));
   }
   function raiseHand(p: HelpPost) {
@@ -61,10 +64,16 @@ export default function HelpHub({ account, shared, update, notify, onNavigate }:
     update((s) => addLog({ ...s, posts: s.posts.map((x) => (x.id === p.id ? { ...x, helpers: [...x.helpers, { id: account.id, name: account.name, at: new Date().toISOString() }] } : x)) }, account.email, `Aide proposée : ${p.title}`));
     notify(tr("helpAuthorNotified"));
   }
-  function write(p: HelpPost, otherId: string) {
-    let target = "";
-    update((s) => { const r = ensureDirectThread(s, account.id, otherId); target = r.threadId; return r.shared; });
-    window.setTimeout(() => onNavigate("messages", target || p.id), 0);
+  function write(_p: HelpPost, otherId: string) {
+    const r = ensureDirectThread(shared, account.id, otherId);
+    const created = r.shared !== shared ? r.shared.threads[0] : undefined;
+    if (created) {
+      update((s) => {
+        const exists = s.threads.some((t) => t.kind === "direct" && t.memberIds.length === 2 && t.memberIds.includes(account.id) && t.memberIds.includes(otherId));
+        return exists ? s : { ...s, threads: [created, ...s.threads] };
+      });
+    }
+    onNavigate("messages", r.threadId);
   }
   function close(p: HelpPost) {
     update((s) => ({ ...s, posts: s.posts.map((x) => (x.id === p.id ? { ...x, closed: !x.closed } : x)) }));

@@ -9,14 +9,24 @@ export async function backendRequest<T>(path: string, body?: unknown): Promise<T
   if (!user) throw new Error("Connecte-toi pour continuer.");
 
   const isMultipart = body instanceof FormData;
-  const response = await fetch(`${baseUrl}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${await user.getIdToken()}`,
+        ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
+    });
+  } catch {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const isLocalTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(baseUrl);
+    if (isLocalTarget && origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+      throw new Error(`Le backend est configuré sur une adresse locale (${baseUrl}), inaccessible depuis ${origin}. Renseigne l’URL publique du backend dans VITE_API_BASE_URL.`);
+    }
+    throw new Error(`Impossible de joindre le backend (${baseUrl}). Vérifie que le serveur est démarré et que CORS_ORIGIN autorise ${origin}.`);
+  }
   const text = await response.text();
   let result: T | BackendError;
   try {

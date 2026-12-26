@@ -40,7 +40,7 @@ import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, M
 import type { AssistantAttachment } from "./assistantFiles";
 import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
 import { firebaseAuth } from "./firebase";
-import { Avatar, CountUp, SiteLogo, Sym } from "./ui";
+import { Avatar, CountUp, SiteLogo, Sym, safeHttpUrl } from "./ui";
 import { ThemeProvider } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -103,6 +103,18 @@ function getNavFrequencies(): Record<PageId, number> {
     return result;
   } catch {
     return initNavFrequencies();
+  }
+}
+function recordNavFrequency(pageId: PageId): void {
+  if (typeof window === "undefined") return;
+  const known = navigation.flatMap((g) => g.items.map((i) => i.id));
+  if (!known.includes(pageId)) return;
+  try {
+    const current = getNavFrequencies();
+    current[pageId] = (current[pageId] ?? 0) + 1;
+    window.localStorage.setItem(NAV_FREQ_KEY, JSON.stringify(current));
+  } catch {
+    // Ignore storage quota/privacy errors
   }
 }
 // DEFAULT_FREQUENT_PAGES defines which pages are considered frequently visited by default
@@ -452,22 +464,25 @@ function Sidebar({
   const { language } = useLanguage();
   const frequencies = getNavFrequencies();
   const navOrder = (prefs?.navOrder ?? "frequent") as "frequent" | "custom";
-  // Sort navigation items based on preference
   const allItems = navigation.flatMap((group) =>
     group.items.map((item) => ({ ...item, groupTitle: group.title }))
   );
-  
+  const pinnedIds = prefs?.mobileNav ?? [];
+
   let sortedItems: typeof allItems;
-  if (navOrder === "custom") {
-    // Keep original order from navigation groups
+  if (pinnedIds.length > 0 && navOrder === "frequent") {
+    const pinned = pinnedIds
+      .map((id) => allItems.find((item) => item.id === id))
+      .filter((item): item is (typeof allItems)[number] => Boolean(item));
+    const rest = allItems.filter((item) => !pinnedIds.includes(item.id));
+    sortedItems = [...pinned, ...rest];
+  } else if (navOrder === "custom") {
     sortedItems = allItems;
   } else {
-    // Sort by frequency (most visited first), then by original order for ties
-    sortedItems = allItems.sort((a, b) => {
+    sortedItems = [...allItems].sort((a, b) => {
       const freqA = frequencies[a.id] ?? 0;
       const freqB = frequencies[b.id] ?? 0;
-      if (freqB !== freqA) return freqB - freqA; // Most visited first
-      // If same frequency, keep original order (earlier in navigation wins)
+      if (freqB !== freqA) return freqB - freqA;
       return 0;
     });
   }
@@ -488,6 +503,7 @@ function Sidebar({
         <div className="nav-header">
           <p className="nav-group-title">{t("mostVisited", language)}</p>
           <button
+            type="button"
             className={`nav-toggle ${expanded ? "expanded" : ""}`}
             onClick={() => setExpanded(!expanded)}
             aria-label={expanded ? "Réduire la navigation" : "Développer la navigation"}
@@ -509,8 +525,8 @@ function Sidebar({
               {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
             </button>
           ))}
-          {expanded && hiddenItems.length > 0 && (
-            <div className="nav-group-list-more">
+          {hiddenItems.length > 0 && (
+            <div className={`nav-group-list-more ${expanded ? "is-open" : ""}`}>
               {hiddenItems.map((item) => (
                 <button
                   key={item.id}
@@ -632,11 +648,13 @@ function StatCard({ label, value, icon, detail }: { label: string; value: number
 
 function OpportunitiesPage({
   data,
+  ownerId,
   updateData,
   notify,
   onOpenOpportunity,
 }: {
   data: AppData;
+  ownerId: string;
   updateData: UpdateData;
   notify: (message: string) => void;
   onOpenOpportunity: (opportunity: VerifiedOpportunity) => void;
@@ -655,14 +673,20 @@ function OpportunitiesPage({
   function submitProposal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const officialUrl = safeHttpUrl(String(form.get("officialUrl") ?? ""));
+    if (!officialUrl) {
+      notify("Indique un lien officiel valide commençant par http:// ou https://.");
+      return;
+    }
     const proposal: OpportunityProposal = {
       id: makeId(),
+      ownerId,
       title: String(form.get("title") ?? "").trim(),
       organizer: String(form.get("organizer") ?? "").trim(),
       country: String(form.get("country") ?? "").trim(),
       field: String(form.get("field") ?? "Tous domaines"),
       deadline: String(form.get("deadline") ?? ""),
-      officialUrl: String(form.get("officialUrl") ?? "").trim(),
+      officialUrl,
       notes: String(form.get("notes") ?? "").trim(),
       submittedAt: localDate(),
       kind: String(form.get("kind") ?? "Autre"),
@@ -694,10 +718,13 @@ function OpportunitiesPage({
         <div className="section-title-row"><div><p className="eyebrow">À contrôler</p><h2>Propositions d’opportunités</h2></div><span className="count-chip">{data.opportunityProposals.length}</span></div>
         {proposals.length ? (
           <div className="record-list">
-            {proposals.map((item) => <article className="record-card" key={item.id}>
-              <div className="record-main"><span className="record-icon"><Icon>◎</Icon></span><div><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {formatDate(item.deadline)} · <a href={item.officialUrl} target="_blank" rel="noreferrer">Source officielle ↗</a></small></div></div>
-              <span className="status-pill status-review">À vérifier</span>
-            </article>)}
+            {proposals.map((item) => {
+              const safeUrl = safeHttpUrl(item.officialUrl);
+              return <article className="record-card" key={item.id}>
+                <div className="record-main"><span className="record-icon"><Icon>◎</Icon></span><div><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {formatDate(item.deadline)}{safeUrl ? <> · <a href={safeUrl} target="_blank" rel="noreferrer">Source officielle ↗</a></> : null}</small></div></div>
+                <span className="status-pill status-review">À vérifier</span>
+              </article>;
+            })}
           </div>
         ) : (
           <EmptyState icon="＋" title="Aucune proposition pour l’instant" description="Si tu connais une offre, partage son organisateur, ses conditions et son lien officiel." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Proposer une opportunité</ActionButton>} />
@@ -759,9 +786,12 @@ function ContestsPage({
       <section className="card">
         <div className="section-title-row"><div><p className="eyebrow">À venir</p><h2>Les rendez-vous qui t’inspirent</h2></div><span className="count-chip">{data.contests.length} concours</span></div>
         {data.contests.length ? <div className="record-list">
-          {[...data.contests].sort((a, b) => a.date.localeCompare(b.date)).map((contest) => <article className="record-card" key={contest.id}>
-            <span className="record-icon icon-warm"><Icon>◇</Icon></span><div className="record-details"><h3>{contest.title}</h3><p>{contest.organizer} · {contest.field}</p><small>{formatDate(contest.date)} · <a href={contest.officialUrl} target="_blank" rel="noreferrer">Site officiel ↗</a></small></div>
-          </article>)}
+          {[...data.contests].sort((a, b) => a.date.localeCompare(b.date)).map((contest) => {
+            const safeUrl = safeHttpUrl(contest.officialUrl);
+            return <article className="record-card" key={contest.id}>
+              <span className="record-icon icon-warm"><Icon>◇</Icon></span><div className="record-details"><h3>{contest.title}</h3><p>{contest.organizer} · {contest.field}</p><small>{formatDate(contest.date)}{safeUrl ? <> · <a href={safeUrl} target="_blank" rel="noreferrer">Site officiel ↗</a></> : null}</small></div>
+            </article>;
+          })}
         </div> : <EmptyState icon="◇" title="Aucun concours enregistré" description="Ajoute un concours avec son organisateur, sa date et son lien officiel pour le suivre." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Ajouter un concours</ActionButton>} />}
       </section>
       {showForm && <ModalForm title="Ajouter un concours" onClose={() => setShowForm(false)} onSubmit={addContest} submitLabel="Ajouter au calendrier">
@@ -822,7 +852,7 @@ function CalendarPage({
       <section className="card calendar-card">
         <div className="calendar-toolbar">
           <div><p className="eyebrow">Agenda étudiant</p><h2>{monthName}</h2></div>
-          <div className="calendar-controls"><button className="icon-button" aria-label="Mois précédent" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}>←</button><button className="text-button" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Aujourd’hui</button><button className="icon-button" aria-label="Mois suivant" onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}>→</button></div>
+          <div className="calendar-controls"><button type="button" className="icon-button" aria-label="Mois précédent" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}>←</button><button type="button" className="text-button" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Aujourd’hui</button><button type="button" className="icon-button" aria-label="Mois suivant" onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}>→</button></div>
         </div>
         <div className="calendar-grid" role="grid" aria-label={`Calendrier de ${monthName}`}>
           {["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((day) => <div className="calendar-weekday" key={day}>{day}</div>)}
@@ -916,7 +946,7 @@ function AssistantPage({
       <PageHeading title="Assistant IA" description={pageCopy["assistant-ia"].description} />
       <section className="assistant-layout">
         <div className="card assistant-card">
-          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill">Firebase Functions</span></div>
+          <div className="assistant-head"><span className="assistant-mark"><Icon>✳</Icon></span><div><h2>Ton compagnon d’études</h2><p>Questions, résumés et préparation de candidature.</p></div><span className="status-pill">Assistant IA</span></div>
           <div className="chat-log" aria-live="polite" ref={logRef}>
             {!data.assistantMessages.length && <div className="assistant-welcome"><span className="assistant-mark"><Icon>✳</Icon></span><h3>Par quoi veux-tu commencer ?</h3><p>Pose une question pour obtenir une réponse de l’assistant.</p><div className="prompt-list">{["Comment organiser une candidature ?", "Quelles pièces préparer pour une bourse ?", "Aide-moi à planifier mes révisions"].map((prompt) => <button key={prompt} type="button" onClick={() => setMessage(prompt)}>{prompt} <span aria-hidden="true">↗</span></button>)}</div></div>}
             {data.assistantMessages.map((item) => <div className={`chat-message ${item.role === "student" ? "chat-student" : "chat-system"}`} key={item.id}><small>{item.role === "student" ? "Toi" : "Assistant IA"}</small><p>{item.text}</p>{item.attachments?.map((attachment, index) => <span className="assistant-file-chip" key={`${attachment.name}-${index}`}><Sym>attach_file</Sym>{attachment.name}</span>)}</div>)}
@@ -966,7 +996,7 @@ function AssistantPage({
   );
 }
 
-const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
+const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "apprentissage-langues", "lecon-langue", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
 const allPageIds: PageId[] = [...(Object.keys(pageCopy) as PageId[]), ...NEW_IDS];
 const AUTH_PAGES: PageId[] = ["connexion", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email"];
 const ROLE_TITLES: Partial<Record<PageId, string>> = {
@@ -1018,6 +1048,7 @@ function App() {
   const [authCtx, setAuthCtx] = useState<AuthCtx>({ email: "" });
   const [storageMessage, setStorageMessage] = useState("");
   const [notice, setNotice] = useState("");
+  const noticeTimerRef = useRef<number | null>(null);
   const startedRef = useRef(false);
   useEffect(() => {
     let active = true;
@@ -1139,10 +1170,13 @@ function App() {
   dataRef.current = data;
 
   function updateData(update: (current: AppData) => AppData) {
-    const next = update(dataRef.current);
+    const prev = dataRef.current;
+    const next = update(prev);
     dataRef.current = next;
     setPriv({ ...next, opportunityProposals: [], verifiedOpportunities: [] });
-    setShared((current) => ({ ...current, proposals: next.opportunityProposals, verified: next.verifiedOpportunities }));
+    if (next.opportunityProposals !== prev.opportunityProposals || next.verifiedOpportunities !== prev.verifiedOpportunities) {
+      setShared((current) => ({ ...current, proposals: next.opportunityProposals, verified: next.verifiedOpportunities }));
+    }
   }
 
   function navigate(destination: PageId, contextId?: string, replace = false) {
@@ -1152,6 +1186,7 @@ function App() {
     window.history[replace ? "replaceState" : "pushState"](null, "", `#/${target}${suffix}`);
     setPage(target);
     setContext(suffix ? (contextId ?? "") : "");
+    recordNavFrequency(target);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -1163,6 +1198,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!sharedLoaded) return;
     if (!account) {
       if (!PUBLIC_PAGES.includes(page)) navigate("connexion", undefined, true);
       return;
@@ -1174,11 +1210,12 @@ function App() {
     const moved = REDIRECTS[page];
     if (moved) { navigate(moved, undefined, true); return; }
     if (AUTH_PAGES.includes(page) || (!PUBLIC_PAGES.includes(page) && !canAccess(account.role, page))) navigate(homePage(account.role), undefined, true);
-  }, [account, page]);
+  }, [account, page, sharedLoaded]);
 
   function notify(message: string) {
     setNotice(message);
-    window.setTimeout(() => setNotice(""), 3200);
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => { setNotice(""); noticeTimerRef.current = null; }, 3200);
   }
 
   function logoutNow() {
@@ -1193,20 +1230,25 @@ function App() {
   const profile = data.profile;
 
   function startApplication(opportunity: VerifiedOpportunity) {
-    const application: Application = {
-      id: makeId(),
-      title: opportunity.title,
-      organization: opportunity.organizer,
-      deadline: opportunity.deadline,
-      status: "À préparer",
-      notes: `Source officielle : ${opportunity.officialUrl}`,
-    };
-    updateData((current) => ({ ...current, applications: [application, ...current.applications] }));
+    const alreadyTracked = data.applications.some(
+      (a) => a.title === opportunity.title && a.organization === opportunity.organizer && a.deadline === opportunity.deadline,
+    );
+    if (!alreadyTracked) {
+      const application: Application = {
+        id: makeId(),
+        title: opportunity.title,
+        organization: opportunity.organizer,
+        deadline: opportunity.deadline,
+        status: "À préparer",
+        notes: `Source officielle : ${opportunity.officialUrl}`,
+      };
+      updateData((current) => ({ ...current, applications: [application, ...current.applications] }));
+    }
     if (opportunity.ownerId && account && profile && !shared.received.some((r) => r.offerId === opportunity.id && r.applicantId === account.id)) {
       const received: ReceivedApplication = { id: makeId(), offerId: opportunity.id, offerTitle: opportunity.title, ownerId: opportunity.ownerId, applicantId: account.id, applicantName: profile.name, applicantEmail: profile.email, university: profile.university, field: profile.field, specialty: profile.specialty ?? "", status: "Reçue", submittedAt: new Date().toISOString(), note: "" };
       setShared((current) => addLog({ ...current, received: [received, ...current.received] }, account.email, `Candidature envoyée : ${opportunity.title}`));
     }
-    notify("L’offre a été ajoutée à ton suivi de candidatures.");
+    notify(alreadyTracked ? "Cette offre figure déjà dans ton suivi." : "L’offre a été ajoutée à ton suivi de candidatures.");
     navigate("suivi-candidatures");
   }
 
@@ -1220,6 +1262,9 @@ function App() {
   if (page === "accueil") return <LandingPage onNavigate={navigate} />;
 
   if (!account) {
+    if (!sharedLoaded && !AUTH_PAGES.includes(page)) {
+      return <main className="page-loading" role="status"><div className="spinner" aria-hidden="true" /><p>Chargement de ton espace…</p></main>;
+    }
     if (!AUTH_PAGES.includes(page)) return null;
     return <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />;
   }
@@ -1284,7 +1329,7 @@ function App() {
             <main className="page-content" key={`${page}-${context}`}>
               {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
               {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
-              {page === "opportunites" && <OpportunitiesPage data={data} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
+              {page === "opportunites" && <OpportunitiesPage data={data} ownerId={account.id} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
               {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
               {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
               {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}

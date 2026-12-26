@@ -401,9 +401,9 @@ h1, h2 { color: var(--forest); font-family: "Baskervville", Georgia, serif; font
   .mobile-brand { display: inline-flex; }
   .mobile-brand .brand-mark { width: 29px; height: 29px; flex-basis: 29px; }
   .topbar-context { display: none; }
-  .topbar-user { font-size: 10px; }
-  .topbar-user span:last-child { max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .topbar-logout { display: inline-grid; width: 34px; height: 34px; flex-basis: 34px; }
+  .topbar-user { font-size: 11px; padding: 3px 3px 3px 8px; }
+  .topbar-user > span:first-child { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-logout { display: inline-grid; width: 40px; height: 40px; flex-basis: 40px; }
   .page-content { padding: 20px 13px 15px; }
   .page-heading { align-items: flex-start; margin-bottom: 15px; }
   .page-heading h1 { font-size: 29px; }
@@ -473,7 +473,7 @@ h1, h2 { color: var(--forest); font-family: "Baskervville", Georgia, serif; font
 }
 
 @media (max-width: 390px) {
-  .topbar-user span:last-child { max-width: 82px; }
+  .topbar-user > span:first-child { max-width: 72px; }
   .page-heading { gap: 8px; }
   .page-heading h1 { font-size: 26px; }
   .page-heading > .button { max-width: 135px; font-size: 9px; }
@@ -907,9 +907,13 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .lp-spark.s1 { top: 8%; left: 10%; }
 .lp-spark.s2 { right: 8%; bottom: 14%; font-size: 20px; animation-delay: -3s; }
 @keyframes lpfloat { to { transform: translateY(-14px) rotate(12deg); } }
-.lp-dots { position: absolute; bottom: 28px; left: var(--lp-px); display: flex; gap: 8px; }
-.lp-dots i { width: 26px; height: 4px; background: var(--border); border-radius: 2px; transition: .3s; }
-.lp-dots i.on { width: 44px; background: var(--orange); }
+.lp-dots { position: absolute; z-index: 6; bottom: 24px; left: var(--lp-px); display: flex; gap: 6px; }
+.lp-dots button { width: 28px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; }
+.lp-dots button::before { content: ""; display: block; width: 100%; height: 4px; background: var(--border); border-radius: 2px; transition: .3s; }
+.lp-dots button.on { width: 46px; }
+.lp-dots button.on::before { background: var(--orange); }
+.lp-dots button:focus-visible, .lp-card:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+.lp-card { cursor: pointer; }
 .lp-stm-wrap { padding: 150px var(--lp-px) 110px; }
 .lp-stm { max-width: 22ch; margin: 14px 0 0; font-size: clamp(30px, 4.4vw, 62px); font-weight: 500; line-height: 1.1; letter-spacing: -.02em; }
 .lp-w { display: inline-block; margin-right: .24em; opacity: .16; transition: opacity .3s; }
@@ -939,7 +943,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 }
 
 /* Boost : rideau d'entrée, blobs, photos en profondeur, galerie horizontale, révélations */
-.lp-curtain { position: fixed; z-index: 100; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: #fff; background: var(--forest); animation: lpcurtain 1.1s .95s cubic-bezier(.7, 0, .2, 1) forwards; }
+.lp-curtain { position: fixed; z-index: 100; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: #fff; background: var(--forest); pointer-events: none; animation: lpcurtain 1.1s .95s cubic-bezier(.7, 0, .2, 1) forwards; }
 .lp-curtain strong { font-family: "Baskervville", Georgia, serif; font-size: 28px; font-weight: 500; animation: lppulse 1s ease-in-out infinite alternate; }
 .lp-curtain .brand-mark { animation: lppulse 1s ease-in-out infinite alternate; }
 @keyframes lpcurtain { 0% { clip-path: inset(0 0 0 0); } 99% { clip-path: inset(0 0 100% 0); visibility: visible; } 100% { clip-path: inset(0 0 100% 0); visibility: hidden; } }
@@ -952,7 +956,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 @keyframes lpblob { to { margin: 40px 0 0 -50px; scale: 1.15; } }
 .lp-glow { position: absolute; inset: 0; background: radial-gradient(520px circle at calc(50% + var(--mx, 0) * 100%) calc(50% + var(--my, 0) * 100%), rgb(255 123 71 / 13%), transparent 62%); pointer-events: none; }
 .lp-fp { position: absolute; z-index: 1; width: clamp(110px, 12vw, 190px); aspect-ratio: 4 / 5; will-change: transform, filter, opacity; }
-.lp-fp img { width: 100%; height: 100%; object-fit: cover; border: 4px solid #fff; border-radius: 18px; box-shadow: 0 24px 50px rgb(15 61 46 / 25%); animation: lpbob 6s ease-in-out infinite alternate; }
+.lp-fp img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; border: 4px solid #fff; border-radius: 18px; box-shadow: 0 24px 50px rgb(15 61 46 / 25%); animation: lpbob 6s ease-in-out infinite alternate; }
 .lp-fp.fp1 { top: 13%; right: 5%; }
 .lp-fp.fp2 { bottom: 9%; right: 30%; aspect-ratio: 1; }
 .lp-fp.fp3 { top: 10%; left: 46%; aspect-ratio: 1; }
@@ -988,7 +992,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .lp-track { display: flex; gap: clamp(16px, 2.4vw, 34px); width: max-content; padding: 0 var(--lp-px); will-change: transform; }
 .lp-shot { flex: 0 0 clamp(250px, 30vw, 440px); margin: 0; will-change: transform; }
 .lp-shot-img { aspect-ratio: 4 / 5; max-height: 50vh; width: 100%; overflow: hidden; background: #1c5240; border-radius: 22px; box-shadow: 0 30px 60px rgb(0 0 0 / 30%); }
-.lp-shot img { width: 100%; height: 100%; object-fit: cover; will-change: transform; }
+.lp-shot img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; will-change: transform; }
 .lp-shot figcaption { margin-top: 12px; font-family: "Baskervville", Georgia, serif; font-size: clamp(18px, 1.6vw, 24px); }
 .lp-panel { position: relative; overflow: hidden; justify-content: flex-end; }
 .lp-panel-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .16; transition: transform 1.6s cubic-bezier(.2, .8, .2, 1), opacity .5s; }
@@ -996,7 +1000,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .lp-panel-body { position: relative; display: flex; flex-direction: column; align-items: flex-start; height: 100%; }
 .lp-panel-body .button { margin-top: auto; }
 .lp-end { position: relative; overflow: hidden; }
-.lp-cta-photo { position: absolute; top: 50%; width: clamp(90px, 15vw, 220px); aspect-ratio: 4 / 5; object-fit: cover; border: 4px solid #fff; border-radius: 18px; box-shadow: 0 24px 50px rgb(15 61 46 / 22%); animation: lpbob 7s ease-in-out infinite alternate; }
+.lp-cta-photo { position: absolute; top: 50%; width: clamp(90px, 15vw, 220px); aspect-ratio: 4 / 5; object-fit: cover; object-position: center 22%; border: 4px solid #fff; border-radius: 18px; box-shadow: 0 24px 50px rgb(15 61 46 / 22%); animation: lpbob 7s ease-in-out infinite alternate; }
 .lp-cta-photo.l { left: 4%; margin-top: -120px; rotate: -7deg; }
 .lp-cta-photo.r { right: 4%; margin-top: -60px; rotate: 6deg; animation-delay: -3s; }
 .lp-shine { position: relative; overflow: hidden; }
@@ -1057,7 +1061,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 
 /* Version 5 : verre, photos variées, hero en fenêtre, domaines, profils qui se retournent */
 .lp-hero-photo { position: absolute; z-index: 0; inset: 3% -2% 3% 9%; overflow: hidden; background: #cfdccf; border-radius: 40px; box-shadow: 0 40px 90px rgb(15 61 46 / 28%); will-change: transform; }
-.lp-bd { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.lp-bd { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; opacity: 0; }
 .lp-hero-tint { position: absolute; inset: 0; background: linear-gradient(160deg, rgb(15 61 46 / 38%), rgb(15 61 46 / 6%) 55%, rgb(255 123 71 / 22%)); }
 .lp-scene { z-index: 2; }
 .lp-card { background: rgb(255 255 255 / 62%); border: 1px solid rgb(255 255 255 / 75%); backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6); width: clamp(260px, 27vw, 380px); min-height: clamp(330px, 56vh, 470px); box-shadow: 0 40px 90px rgb(8 40 28 / 32%), inset 0 1px 0 rgb(255 255 255 / 90%); }
@@ -1093,7 +1097,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .lp-prof { position: relative; z-index: 4; height: 380vh; }
 .lp-prof-stage { position: sticky; top: 0; display: flex; height: 100vh; flex-direction: column; justify-content: center; gap: 4vh; padding: 0 var(--lp-px); overflow: hidden; color: #fff; }
 .lp-prof-photo { position: absolute; inset: 0; overflow: hidden; background: var(--forest); }
-.lp-prof-bg { width: 100%; height: 100%; object-fit: cover; will-change: transform; }
+.lp-prof-bg { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; will-change: transform; }
 .lp-prof-tint { position: absolute; inset: 0; background: linear-gradient(135deg, rgb(15 61 46 / 84%), rgb(15 61 46 / 55%) 60%, rgb(255 123 71 / 35%)); }
 .lp-prof-head { position: relative; }
 .lp-prof-head .eyebrow { color: #ffb599; }
@@ -1129,7 +1133,7 @@ html[data-theme="dark"] .notification-row p { color: #b7c5ba; }
 .lp-st { position: relative; z-index: 4; height: 320vh; margin-top: -40px; background: var(--forest); border-radius: 36px 36px 0 0; }
 .lp-st-stage { position: sticky; top: 0; display: flex; height: 100vh; flex-direction: column; justify-content: center; gap: 5vh; padding: 0 var(--lp-px); overflow: hidden; color: #fff; border-radius: 36px 36px 0 0; }
 .lp-st-photo { position: absolute; inset: 0; background: var(--forest); }
-.lp-stbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .9s ease; }
+.lp-stbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; opacity: 0; transition: opacity .9s ease; }
 .lp-st-tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgb(15 61 46 / 88%), rgb(15 61 46 / 62%) 55%, rgb(15 61 46 / 90%)); }
 .lp-st-head { position: relative; }
 .lp-st-head .eyebrow { color: #ffb599; }
@@ -1430,188 +1434,13 @@ html[data-theme="dark"] .chat-back,
 html.dark .topbar-logout,
 html[data-theme="dark"] .topbar-logout { color: #e7eee8; background: #2b3d33; border-color: #526459; }
 
-@media (max-width: 820px) {
-  .lp-head { gap: 8px; padding: 12px 16px; background: rgb(248 250 243 / 96%); border-bottom: 1px solid var(--border); box-shadow: 0 4px 14px rgb(15 61 46 / 6%); }
-  .lp-head .brand { flex: 0 0 40px; }
-  .lp-head .brand > span:last-child { display: none; }
-  .lp-head .brand-mark { width: 40px; height: 40px; flex-shrink: 0; }
-  .lp-head .acts { gap: 6px; display: none; }
-  .lp-head .acts .button-secondary { display: none; }
-  .lp-head .acts .button { min-height: 38px; padding: 8px 14px; font-size: 12px; }
-  .lp-head.hide { transform: none; }
-  .lp-hero { height: 560vh; }
-  .lp-stage {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100vh;
-    padding: 24px 18px;
-    gap: 8px;
-    overflow: hidden;
-  }
-  .lp-stage::before { display: none; }
-  .lp-blob, .lp-glow, .lp-fp, .lp-gal-bg, .lp-gchip { display: none !important; }
-  .lp-3d { display: none; }
-  .lp-copy { order: 2; flex: 0 0 auto; display: block; width: 100%; height: auto; min-height: 0; }
-  .lp-intro, .lp-chap { position: relative; inset: auto; justify-content: flex-start; }
-  .lp-intro h1 { max-width: 100%; margin: 8px 0; font-size: clamp(22px, 6vw, 28px); line-height: 1.12; }
-  .lp-intro .landing-tag { display: block; font-size: 10px; padding: 3px 8px; margin-bottom: 2px; }
-  .lp-intro .eyebrow { font-size: 8px; margin-bottom: 1px; }
-  .lp-intro .lp-lead { font-size: 12px; line-height: 1.4; margin: 0 0 10px; max-width: 100%; }
-  .lp-actions { gap: 8px; justify-content: flex-start; }
-  .lp-actions .button { min-height: 36px; padding: 8px 12px; font-size: 11px; }
-  .lp-hint { display: none; }
-  .lp-chap { padding: 12px 14px; background: rgb(255 255 255 / 90%); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 8px 24px rgb(15 61 46 / 8%); backdrop-filter: blur(8px); }
-  .lp-chap h2 { font-size: clamp(20px, 5vw, 24px); margin: 2px 0 6px; }
-  .lp-chap .lp-lead { font-size: 12px; line-height: 1.4; margin: 0 0 8px; }
-  .lp-card { width: min(90vw, 280px); min-height: auto; padding: 12px; border-radius: 16px; background: rgb(255 255 255 / 92%); backdrop-filter: blur(12px); box-shadow: 0 12px 32px rgb(8 40 28 / 18%); }
-  .lp-card-head { font-size: 12px; gap: 6px; }
-  .lp-card .lp-pills span { padding: 3px 6px; font-size: 9px; }
-  .lp-card .lp-item { gap: 6px; padding: 6px 8px; border-radius: 10px; }
-  .lp-card .lp-item small { font-size: 9px; }
-  .lp-card .lp-tiles { gap: 6px; }
-  .lp-card .lp-tiles div { padding: 10px 8px; font-size: 11px; }
-  .lp-card .lp-bubble { font-size: 11px; padding: 8px 10px; }
-  .lp-dots { bottom: 6px; }
-  .lp-stm-wrap { padding: 40px 18px; }
-  .lp-gal { height: 200vh; margin-top: -20px; padding: 0; }
-  .lp-gal-stage { position: sticky; height: 100vh; gap: 2vh; overflow: hidden; }
-  .lp-gal-head { padding: 0 14px; }
-  .lp-gal-head h2 { font-size: clamp(24px, 6vw, 30px); }
-  .lp-track { display: flex; width: max-content; gap: 8px; padding: 0 14px; }
-  .lp-shot { width: 60vw; flex: 0 0 60vw; margin: 0; }
-  .lp-shot-img { max-height: 36vh; border-radius: 14px; }
-  .lp-shot img { transform-origin: center; }
-  .lp-prof { height: 260vh; }
-  .lp-prof-stage { position: sticky; height: 100vh; min-height: 0; gap: 8px; padding: 40px 18px 16px; overflow: hidden; }
-  .lp-prof-head h2 { font-size: clamp(24px, 6vw, 32px); }
-  .lp-flips { display: block; height: min(36vh, 280px); perspective: none; }
-  .lp-flip { position: absolute; inset: 0; height: 100%; min-height: 0; }
-  .lp-face { min-height: 0; padding: 12px; border-radius: 16px; }
-  .lp-front ul { display: grid; gap: 4px; }
-  .lp-front li { font-size: 10px; }
-  .lp-front h3 { font-size: 18px; }
-  .lp-front .button { font-size: 10px; }
-  .lp-st { height: 200vh; margin-top: -20px; }
-  .lp-st-stage { position: sticky; height: 100vh; min-height: 0; gap: 12px; padding: 40px 18px 16px; overflow: hidden; }
-  .lp-st-head h2 { font-size: clamp(26px, 6vw, 34px); }
-  .lp-st-body { display: block; height: min(36vh, 280px); padding-top: 8px; }
-  .lp-st-line { top: 0; }
-  .lp-step { position: absolute; top: 8px; right: 0; left: 0; }
-  .lp-stnum { display: none; }
-  .lp-st-glass { padding: 12px; border-radius: 16px; }
-  .lp-st-glass h3 { margin: 6px 0 4px; font-size: 18px; }
-  .lp-st-glass p { font-size: 11px; }
-  .lp-end { padding: 40px 18px; }
-  .lp-end h2 { font-size: clamp(28px, 7vw, 38px); }
-  .lp-cta-photo { width: 50px; opacity: .65; }
-  .landing-footer { line-height: 1.4; font-size: 10px; }
-}
-  .lp-gal { height: 330vh; margin-top: -40px; padding: 0; }
-  .lp-gal-stage { position: sticky; height: 100vh; gap: 4vh; overflow: hidden; }
-  .lp-gal-head { padding: 0 18px; }
-  .lp-gal-head h2 { font-size: clamp(30px, 8vw, 42px); }
-  .lp-track { display: flex; width: max-content; grid-template-columns: none; gap: 14px; padding: 0 18px; }
-  .lp-shot { width: 72vw; flex: 0 0 72vw; margin: 0; }
-  .lp-shot-img { max-height: 48vh; border-radius: 18px; }
-  .lp-shot img { transform-origin: center; }
-  .lp-prof { height: 380vh; }
-  .lp-prof-stage { position: sticky; height: 100vh; min-height: 0; gap: 16px; padding: 76px 18px 22px; overflow: hidden; }
-  .lp-prof-head h2 { font-size: clamp(29px, 7.6vw, 40px); }
-  .lp-flips { display: block; height: min(48vh, 390px); perspective: 1000px; }
-  .lp-flip { position: absolute; inset: 0; height: 100%; min-height: 0; }
-  .lp-face { min-height: 0; padding: 18px; border-radius: 20px; }
-  .lp-front ul { display: grid; gap: 6px; }
-  .lp-front li { font-size: 11px; }
-  .lp-front h3 { font-size: 23px; }
-  .lp-front .button { font-size: 11px; }
-  .lp-st { height: 300vh; margin-top: -40px; }
-  .lp-st-stage { position: sticky; height: 100vh; min-height: 0; gap: 18px; padding: 76px 18px 22px; overflow: hidden; }
-  .lp-st-head h2 { font-size: clamp(30px, 8vw, 42px); }
-  .lp-st-body { display: block; height: min(46vh, 370px); padding-top: 14px; }
-  .lp-st-line { top: 0; }
-  .lp-step { position: absolute; top: 14px; right: 0; left: 0; }
-  .lp-stnum { display: block; margin-bottom: 8px; font-size: 64px; }
-  .lp-st-glass { padding: 18px; border-radius: 20px; }
-  .lp-st-glass h3 { margin: 9px 0 6px; font-size: 21px; }
-  .lp-st-glass p { font-size: 12px; }
-  .lp-end { padding: 72px 20px; }
-  .lp-end h2 { font-size: clamp(34px, 9vw, 46px); }
-  .lp-cta-photo { width: 75px; opacity: .65; }
-  .landing-footer { line-height: 1.6; }
-
+/* Mobile & tablet helper rules for page headings and chat input */
 @media (max-width: 760px) {
   .page-heading { flex-wrap: wrap; }
   .page-heading > div { min-width: 0; flex: 1 1 100%; }
   .page-heading > .button,
-  .page-heading > .heading-actions { max-width: 100%; margin-left: auto; }
+  .page-heading > .heading-actions { max-width: 100%; margin-left: 0; }
   .heading-actions { flex-wrap: wrap; justify-content: flex-start; }
-}
-
-@media (max-width: 820px) {
-  .chat-input textarea { min-width: 0; min-height: 44px; max-height: 112px; flex: 1; padding: 11px 12px; resize: vertical; border: 1px solid var(--border); border-radius: 14px; background: var(--paper); color: var(--ink); font: inherit; }
-  .chat-input input { display: none; }
-
-  /* Corrections responsive landing page */
-  .lp-track {
-    display: flex;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    gap: 12px;
-    padding-bottom: 12px;
-  }
-  /* RÃ©duction de la taille des images Campus Life */
-  .lp-shot { scroll-snap-align: start; flex: 0 0 220px; }
-  .lp-shot-img { max-height: 25vh !important; }
-
-  .lp-stage { min-height: 100vh; height: auto !important; padding-bottom: 40px; }
-  .lp-blob, .lp-glow, .lp-fp { display: block !important; opacity: 0.2; }
-  .lp-card { width: 90vw !important; min-height: auto !important; margin-top: 20px; }
-
-  /* Alignement horizontal (cÃ´te Ã  cÃ´te) pour les Ã©tapes et profils */
-  .lp-st-body, .lp-flips {
-    display: flex !important;
-    flex-direction: row !important;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    gap: 12px;
-    padding: 10px 0 20px;
-    height: auto !important;
-  }
-  .lp-step, .lp-flip {
-    position: relative !important;
-    flex: 0 0 280px; /* Largeur fixe pour forcer l'alignement cÃ´te Ã  cÃ´te */
-    scroll-snap-align: start;
-    height: auto !important;
-    top: auto !important;
-    left: auto !important;
-    right: auto !important;
-  }
-}
-
-@media (min-width: 821px) and (max-width: 1024px) {
-  /* Correction Tablette */
-  .lp-stage { grid-template-columns: 1fr; gap: 40px; height: auto; padding: 40px var(--lp-px) 0; }
-  .lp-3d { display: none; }
-  .lp-copy { order: 1; height: auto; }
-  .lp-hero-photo { order: 2; position: relative; height: 400px; width: 100%; inset: 3% 2% 3% 5%; }
-  .lp-intro h1 { font-size: 40px; }
-  
-  /* RÃ©duction images campus sur tablette */
-  .lp-shot-img { max-height: 30vh !important; }
-
-  .lp-st-body, .lp-flips {
-    display: grid !important;
-    grid-template-columns: repeat(3, 1fr) !important;
-    gap: 20px;
-    height: auto !important;
-  }
-  .lp-step, .lp-flip {
-    position: relative !important;
-    height: auto !important;
-    top: auto !important;
-  }
 }
 
 
@@ -1640,218 +1469,1057 @@ html[data-theme="dark"] .prompt-list button { color: #dcebdd; background: #2b3d3
 html.dark .assistant-file-chip,
 html[data-theme="dark"] .assistant-file-chip { color: #dcebdd; background: #2b3d33; border-color: #526459; }
 
-/* =========================================================
-   CORRECTIF FINAL v3 — ASPECT PC UNIFIÉ, INTERACTIF & RESPONSIVE
-   1. Garde toute l'interactivité et les animations PC sur PC,
-      tablette et téléphone (cartes 3D, scroll, sticky, hover).
-   2. Supprime le flou sur PC / tablette (filter: none sur les
-      éléments actifs et rendu net des images).
-   3. Corrige la taille et la visibilité des zones d'images
-      (.lp-shot-img / .lp-shot img / .lp-hero-photo).
-   4. Réduit le titre "You never have to study alone." (.lp-intro h1).
-   ========================================================= */
+/* =========================================================================
+   RESPONSIVE UNIFIÉ — PC (>1024px), TABLETTE (769–1024px), MOBILE (≤768px)
+   Source unique de vérité pour la Landing, l'Auth, le Shell et le Chat.
+   ========================================================================= */
 
-/* 1. Titre principal bien proportionné */
-.lp-intro h1 {
-  font-size: clamp(28px, 3.6vw, 48px) !important;
-  line-height: 1.08 !important;
-  max-width: 14ch !important;
-  margin: 12px 0 14px !important;
-}
-
-/* 2. Sécurité anti-débordement sans casser position: sticky */
 html, body, .lp {
   max-width: 100%;
   overflow-x: clip;
 }
 
-/* 3. Netteté PC / Tablette / Mobile (anti-flou) */
+/* ---------- 1. Desktop baseline (composants & corrections) ---------- */
+.nav-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 6px;
+}
+.nav-header .nav-group-title { margin: 0; }
+.nav-toggle {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 10px;
+}
+.nav-group-list-more { display: none; }
+.nav-group-list-more.is-open { display: grid; gap: 3px; }
+.nav-count { padding: 4px 10px; color: var(--muted); font-size: 11px; }
+
+/* Chat container (correspond à Chat.tsx) */
+.chat-container {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  height: clamp(460px, calc(100dvh - 220px), 680px);
+  min-height: 0;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.chat-sidebar { min-width: 0; min-height: 0; }
+.chat-pane { min-width: 0; min-height: 0; }
+
+/* Landing Desktop */
+.lp-intro h1 {
+  font-size: clamp(32px, 4.1vw, 56px);
+  line-height: 1.06;
+  max-width: 13ch;
+  margin: 12px 0 14px;
+  text-wrap: balance;
+}
 .lp-intro, .lp-chap, .lp-rv, .lp-rv.in, .lp-fp, .lp-card, .lp-shot, .lp-shot-img, .lp-shot img, .lp-hero-photo, .lp-bd {
-  filter: none !important;
   -webkit-font-smoothing: antialiased;
 }
 .lp-card {
-  backdrop-filter: blur(12px) saturate(1.25);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
 }
-
-/* 4. Zones d'images visibles et bien dimensionnées (PC par défaut) */
+.lp-head .brand-mark {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+}
+.lp-head .brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .lp-shot-img {
   position: relative;
-  display: block !important;
-  width: 100% !important;
-  aspect-ratio: 4 / 3 !important;
-  height: clamp(220px, 38vh, 360px) !important;
-  max-height: none !important;
-  overflow: hidden !important;
-  border-radius: 20px !important;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: 54vh;
+  overflow: hidden;
+  border-radius: 22px;
   background: #1c5240;
 }
 .lp-shot-img img {
-  display: block !important;
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
-  opacity: 1 !important;
-  visibility: visible !important;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lp-st-body, .lp-flips {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(14px, 2vw, 26px);
+}
+.lp-step, .lp-flip {
+  position: relative;
+  top: auto;
+  right: auto;
+  left: auto;
+}
+.lp-flip { height: min(50vh, 430px); }
+.lp-st-line { top: 0; }
+.lp-st-body { padding-top: 26px; }
+.lp-end { padding: 110px var(--lp-px) 120px; }
+.lp-cta-photo { width: clamp(90px, 14vw, 210px); }
+
+/* ---------- Dark mode chat container ---------- */
+html.dark .chat-container,
+html[data-theme="dark"] .chat-container,
+html.dark .chat-sidebar,
+html[data-theme="dark"] .chat-sidebar,
+html.dark .chat-pane,
+html[data-theme="dark"] .chat-pane,
+html.dark .chat-head,
+html[data-theme="dark"] .chat-head,
+html.dark .chat-input,
+html[data-theme="dark"] .chat-input {
+  background: #21312a;
+  border-color: #394a40;
+  color: #e7eee8;
+}
+html.dark .chat-messages,
+html[data-theme="dark"] .chat-messages {
+  background: #18251f;
+}
+html.dark .bubble:not(.me),
+html[data-theme="dark"] .bubble:not(.me) {
+  background: #2b3d33;
+  color: #e7eee8;
+}
+html.dark .chat-search input,
+html[data-theme="dark"] .chat-search input,
+html.dark .chat-toolbar,
+html[data-theme="dark"] .chat-toolbar {
+  background: #18251f;
+  border-color: #394a40;
+  color: #e7eee8;
 }
 
-/* 5. Version Tablette (769px - 1024px) : même aspect PC, échelle adaptée */
+/* ---------- 2. Tablette (769px – 1024px) ---------- */
 @media (min-width: 769px) and (max-width: 1024px) {
+  /* Landing header */
   .lp-head {
     padding: 12px 24px;
+    gap: 12px;
   }
   .lp-head nav {
-    gap: 16px;
-  }
-  .lp-stage {
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    padding: 72px 24px 0;
-  }
-  .lp-3d {
-    height: min(62vh, 460px);
-  }
-  .lp-card {
-    width: clamp(210px, 32vw, 290px);
-    min-height: clamp(260px, 44vh, 360px);
-    padding: 14px;
-  }
-  .lp-hero-photo {
-    inset: 4% -1% 4% 4%;
-    border-radius: 30px;
-  }
-  .lp-intro h1 {
-    font-size: clamp(26px, 3.8vw, 38px) !important;
-  }
-  .lp-shot {
-    flex: 0 0 clamp(240px, 38vw, 340px) !important;
-  }
-  .lp-shot-img {
-    height: clamp(190px, 30vh, 260px) !important;
-  }
-  .lp-flips, .lp-st-body {
+    display: flex;
     gap: 14px;
   }
-}
-
-/* 6. Version Téléphone (<= 768px) : même design & interactivité PC, responsive */
-@media (max-width: 768px) {
-  .lp-head {
-    padding: 10px 14px !important;
-    gap: 8px !important;
-    background: rgb(248 250 243 / 92%) !important;
-  }
-  .lp-head nav {
-    display: none;
+  .lp-head nav a {
+    font-size: 12px;
+    white-space: nowrap;
   }
   .lp-head .acts {
-    display: flex !important;
-    gap: 6px !important;
+    display: flex;
+    gap: 8px;
   }
-  .lp-head .acts .button-secondary {
-    display: none;
-  }
+  .lp-head .acts .button-secondary { display: inline-flex; }
   .lp-head .acts .button {
-    min-height: 36px;
-    padding: 7px 12px;
-    font-size: 11px;
+    min-height: 40px;
+    padding: 8px 13px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
-  /* Conserve les conteneurs sticky & les animations 3D au scroll */
+  /* Landing hero (2 colonnes préservées, échelle adaptée) */
   .lp-stage {
-    position: sticky !important;
-    top: 0 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    align-items: stretch !important;
-    height: 100vh !important;
-    padding: 66px 16px 18px !important;
-    gap: 10px !important;
-    overflow: hidden !important;
+    height: 100svh;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
+    gap: 16px;
+    padding: 76px 24px 28px;
+  }
+  .lp-copy { height: 400px; }
+  .lp-3d {
+    display: block;
+    height: min(62vh, 460px);
   }
   .lp-hero-photo {
-    position: absolute !important;
-    inset: 0 !important;
-    width: 100% !important;
-    height: 100% !important;
-    border-radius: 0 !important;
-    opacity: 0.28;
-  }
-  .lp-3d {
-    display: block !important;
-    order: 1 !important;
-    height: 38vh !important;
-    width: 100% !important;
-    perspective: 1100px !important;
+    inset: 4% 0 4% 4%;
+    border-radius: 28px;
   }
   .lp-card {
-    width: min(76vw, 270px) !important;
-    min-height: min(34vh, 250px) !important;
-    padding: 12px !important;
-    border-radius: 18px !important;
+    width: clamp(220px, 31vw, 300px);
+    min-height: clamp(290px, 44vh, 380px);
+    padding: 15px;
   }
+  .lp-gchip { padding: 8px 12px; font-size: 11px; }
+  .lp-gchip.g3 { display: none; }
+  .lp-intro h1 {
+    font-size: clamp(28px, 3.9vw, 40px);
+    max-width: 13ch;
+  }
+  .lp-chap h2 {
+    font-size: clamp(26px, 3.5vw, 38px);
+  }
+  .lp-lead { font-size: 14px; }
+
+  /* Landing gallery, steps & profiles */
+  .lp-shot { flex: 0 0 clamp(260px, 38vw, 350px); }
+  .lp-shot-img { max-height: 44vh; }
+  .lp-st-body, .lp-flips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .lp-flip { height: min(46vh, 390px); }
+  .lp-face { padding: 16px; }
+  .lp-front ul { display: grid; gap: 6px; margin-bottom: 12px; }
+  .lp-front li { font-size: 12px; }
+  .lp-st-glass { padding: 16px; }
+  .lp-st-glass h3 { font-size: 20px; }
+  .lp-st-glass p { font-size: 13px; }
+  .lp-stnum { font-size: 68px; }
+  .lp-cta-photo { width: 110px; }
+
+  /* Auth tablette */
+  .welcome-screen {
+    grid-template-columns: minmax(0, 0.85fr) minmax(360px, 1fr);
+  }
+  .welcome-orbit {
+    top: 8%;
+    right: -8%;
+    width: 300px;
+    opacity: 0.6;
+  }
+
+  /* App shell tablette */
+  .app-topbar { gap: 12px; padding: 0 18px; }
+  .people-search { display: block; flex: 0 1 210px; width: auto; min-width: 140px; margin-right: 4px; }
+  .people-search .search-field { min-width: 0; }
+  .settings { grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
+  .settings-nav { position: sticky; top: 84px; grid-template-columns: 1fr; }
+  .settings-nav small { display: block; }
+  .dashboard-grid, .assistant-layout, .profile-layout, .workspace-layout {
+    grid-template-columns: 1fr;
+  }
+  .chat-container {
+    grid-template-columns: 250px minmax(0, 1fr);
+    height: clamp(460px, calc(100dvh - 220px), 680px);
+  }
+  .chat-container.has-open .chat-sidebar { display: flex; }
+  .chat-container:not(.has-open) .chat-pane { display: flex; }
+  .chat-back { display: none; }
+  .langue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- 3. Mobile (≤ 768px) ---------- */
+@media (max-width: 768px) {
+  /* Landing header — compact, logo + switcher + CTA sur une seule ligne */
+  .lp-head {
+    padding: 10px 14px;
+    gap: 8px;
+    background: rgb(248 250 243 / 94%);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 10px rgb(15 61 46 / 6%);
+  }
+  .lp-head.hide { transform: none; }
+  .lp-head .brand {
+    min-width: 0;
+    gap: 8px;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .lp-head .brand > span:last-child {
+    display: inline;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 130px;
+  }
+  .lp-head .brand-mark { width: 32px; height: 32px; flex-basis: 32px; }
+  .lp-head nav { display: none; }
+  .lp-head .acts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .lp-language-switch button {
+    min-width: 34px;
+    min-height: 32px;
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+  .lp-head .acts .button-secondary { display: none; }
+  .lp-head .acts .button-primary {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  /* Landing hero — mêmes couleurs, verre et contenus que sur PC ; seule la disposition passe en colonne */
+  .lp-hero { height: 420vh; }
+  .lp-stage {
+    position: sticky;
+    top: 0;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(260px, 1fr);
+    align-items: center;
+    height: 100svh;
+    min-height: 100svh;
+    padding: 66px 18px 30px;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .lp-stage::before { display: none; }
+  .lp-blob.b1 { width: 65vw; height: 65vw; }
+  .lp-blob.b2 { width: 55vw; height: 55vw; }
+  .lp-blob.b3, .lp-fp { display: none; }
+
   .lp-copy {
-    order: 2 !important;
-    height: auto !important;
-    min-height: 220px !important;
+    order: 1;
+    position: relative;
+    width: 100%;
+    height: clamp(230px, 34svh, 280px);
+    min-height: 0;
+  }
+  .lp-intro, .lp-chap {
+    position: absolute;
+    inset: 0;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0;
+  }
+  .lp-intro .landing-tag {
+    padding: 4px 10px;
+    margin-bottom: 6px;
+    font-size: 10px;
+  }
+  .lp-intro .eyebrow,
+  .lp-chap .eyebrow {
+    margin: 0 0 4px;
+    font-size: 10px;
   }
   .lp-intro h1 {
-    font-size: clamp(24px, 6.2vw, 32px) !important;
-    line-height: 1.1 !important;
-    max-width: 16ch !important;
+    font-size: clamp(24px, 6.4vw, 32px);
+    line-height: 1.06;
+    max-width: 15ch;
+    margin: 2px 0 8px;
+  }
+  .lp-chap h2 {
+    font-size: clamp(22px, 5.8vw, 30px);
+    line-height: 1.08;
+    margin: 2px 0 8px;
   }
   .lp-intro .lp-lead, .lp-chap .lp-lead {
-    font-size: 13px !important;
-    line-height: 1.45 !important;
-    margin-bottom: 12px !important;
+    font-size: 13px;
+    line-height: 1.48;
+    margin: 0 0 12px;
+    max-width: 38ch;
   }
-  .lp-dots {
-    bottom: 10px !important;
-    left: 16px !important;
-  }
+  .lp-actions { gap: 10px; flex-wrap: wrap; align-items: center; }
+  .lp-actions .button { min-height: 42px; padding: 9px 16px; font-size: 12px; }
+  .lp-actions .landing-secondary-link { font-size: 12px; }
+  .lp-hint { display: none; }
 
-  /* Galerie Campus Life : images bien visibles & scroll interactif */
+  .lp-3d {
+    order: 2;
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 260px;
+    perspective: 1100px;
+  }
+  .lp-hero-photo {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    border-radius: 26px;
+  }
+  .lp-floor { bottom: 2%; width: 70%; height: 28px; }
+  /* Conserve exactement l'effet verre givré + reflet + halo orange du PC */
+  .lp-card {
+    width: min(86vw, 316px);
+    min-height: 0;
+    max-height: calc(100% - 14px);
+    overflow: hidden;
+    padding: 12px 13px;
+    gap: 7px;
+    border-radius: 20px;
+  }
+  .lp-card-head strong { font-size: 13px; }
+  .lp-ico { width: 30px; height: 30px; border-radius: 9px; flex: 0 0 30px; }
+  .lp-pills { gap: 5px; }
+  .lp-pills span { padding: 3px 8px; font-size: 10px; }
+  .lp-item { gap: 8px; padding: 6px 8px; border-radius: 10px; }
+  .lp-item-ico { width: 26px; height: 26px; flex-basis: 26px; }
+  .lp-item strong, .lp-steps b, .lp-tiles b { font-size: 12px; }
+  .lp-item small, .lp-steps small, .lp-tiles small { font-size: 10px; line-height: 1.25; }
+  .lp-steps { gap: 6px; }
+  .lp-steps div { font-size: 12px; }
+  .lp-cal { gap: 4px; max-width: 220px; }
+  .lp-search { padding: 7px 10px; font-size: 11px; }
+  .lp-tiles { gap: 7px; }
+  .lp-tiles div { padding: 9px 8px; border-radius: 10px; font-size: 11px; }
+  .lp-tiles .glyph { font-size: 18px; }
+  .lp-bubble { padding: 7px 10px; font-size: 11px; line-height: 1.35; }
+  .lp-avatars i { width: 24px; height: 24px; }
+  .lp-avatars span { font-size: 11px; }
+  .lp-avatars em { font-size: 10px; padding: 3px 8px; }
+  .lp-src { font-size: 10px; margin-top: 2px; }
+  .lp-gchip {
+    display: inline-flex;
+    padding: 6px 10px;
+    gap: 5px;
+    font-size: 10px;
+  }
+  .lp-gchip .glyph { font-size: 15px; }
+  .lp-gchip.g1 { top: 2%; left: 1%; }
+  .lp-gchip.g2 { right: 1%; bottom: 4%; }
+  .lp-gchip.g3 { display: none; }
+  .lp-dots { bottom: 6px; left: 18px; gap: 5px; }
+  .lp-dots button { width: 22px; height: 24px; }
+  .lp-dots button.on { width: 38px; }
+
+  /* Déclaration éditoriale */
+  .lp-stm-wrap { padding: 72px 18px 56px; }
+  .lp-stm { font-size: clamp(26px, 7vw, 36px); line-height: 1.15; }
+
+  /* Galerie Campus Life — mêmes cartes verre que sur PC */
+  .lp-gal { height: 270vh; margin-top: -24px; border-radius: 26px 26px 0 0; }
+  .lp-gal-stage { height: 100svh; gap: 3vh; padding-top: 24px; }
+  .lp-gal-bg { font-size: clamp(110px, 34vw, 180px); }
+  .lp-gal-head { padding: 0 18px; }
+  .lp-gal-head h2 { font-size: clamp(26px, 6.8vw, 36px); }
+  .lp-track {
+    display: flex;
+    overflow: visible;
+    width: max-content;
+    gap: 14px;
+    padding: 0 18px;
+  }
   .lp-shot {
-    flex: 0 0 72vw !important;
-    width: 72vw !important;
-    margin: 0 !important;
+    flex: 0 0 76vw;
+    width: 76vw;
+    margin: 0;
   }
+  .lp-shot:nth-child(even) { margin-top: 0; }
   .lp-shot-img {
-    width: 100% !important;
-    height: 34vh !important;
-    min-height: 210px !important;
-    max-height: 290px !important;
-    border-radius: 18px !important;
+    width: 100%;
+    height: 46svh;
+    min-height: 250px;
+    max-height: 370px;
+    border-radius: 20px;
   }
-  .lp-shot-img img {
-    display: block !important;
-    width: 100% !important;
-    height: 100% !important;
-    object-fit: cover !important;
+  .lp-shot-img figcaption {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    padding: 11px 14px;
+    font-size: 18px;
+    border-radius: 16px;
   }
 
-  /* Cartes Profils (flip 3D conservé) & Étapes */
-  .lp-flips {
-    display: block !important;
-    height: min(46vh, 360px) !important;
-    perspective: 1000px !important;
+  /* Étapes — même design verre & couleurs que sur PC, disposées en colonne sans superposition */
+  .lp-st {
+    height: auto;
+    margin-top: -24px;
+    border-radius: 26px 26px 0 0;
   }
-  .lp-flip {
-    position: absolute !important;
-    inset: 0 !important;
-    height: 100% !important;
+  .lp-st-stage {
+    position: relative;
+    height: auto;
+    gap: 24px;
+    padding: 60px 18px 64px;
+    overflow: hidden;
+    border-radius: 26px 26px 0 0;
   }
+  .lp-st-head h2 { font-size: clamp(26px, 6.8vw, 36px); }
+  .lp-st-line {
+    display: block;
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    right: auto;
+    width: 3px;
+    height: auto;
+  }
+  .lp-st-fill { transform: scaleY(0); transform-origin: top; }
   .lp-st-body {
-    display: block !important;
-    height: min(44vh, 340px) !important;
-    padding-top: 14px !important;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    height: auto;
+    gap: 20px;
+    padding-top: 0;
+    padding-left: 16px;
   }
   .lp-step {
-    position: absolute !important;
-    top: 14px !important;
-    right: 0 !important;
-    left: 0 !important;
+    position: relative;
+    top: auto;
+    right: auto;
+    left: auto;
+    transform-origin: center top;
+    will-change: transform, opacity;
+  }
+  .lp-stnum {
+    display: block;
+    margin: 0 0 6px;
+    font-size: 52px;
+    line-height: 0.9;
+  }
+  .lp-st-glass {
+    padding: 20px;
+    border-radius: 24px;
+  }
+  .lp-st-glass h3 { margin: 12px 0 6px; font-size: 21px; }
+  .lp-st-glass p { font-size: 14px; line-height: 1.55; }
+
+  /* Profils / expériences — même design verre & vrai retournement 3D au scroll, sans superposition */
+  .lp-prof { height: auto; }
+  .lp-prof-stage {
+    position: relative;
+    height: auto;
+    gap: 24px;
+    padding: 60px 18px 68px;
+    overflow: hidden;
+  }
+  .lp-prof-head h2 { font-size: clamp(26px, 6.8vw, 36px); }
+  .lp-flips {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    height: auto;
+    gap: 20px;
+    perspective: 1300px;
+  }
+  .lp-flip {
+    position: relative;
+    inset: auto;
+    height: auto;
+    transform-style: preserve-3d;
+    will-change: transform, opacity;
+  }
+  .lp-flip-in { height: auto; transform-style: preserve-3d; position: relative; }
+  .lp-back {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    transform: rotateY(180deg);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border-radius: 24px;
+  }
+  .lp-face.lp-front {
+    position: relative;
+    inset: auto;
+    transform: none;
+    padding: 22px 20px;
+    border-radius: 24px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .lp-front .eyebrow { margin-top: 12px; }
+  .lp-front h3 { font-size: 22px; margin: 4px 0 12px; }
+  .lp-front ul { display: grid; gap: 8px; margin: 0 0 18px; }
+  .lp-front li { font-size: 14px; line-height: 1.45; }
+  .lp-front .button { min-height: 44px; font-size: 13px; }
+
+  /* CTA final & footer */
+  .lp-end { padding: 68px 18px 76px; }
+  .lp-end h2 { font-size: clamp(28px, 8vw, 40px); }
+  .lp-cta-photo { display: none; }
+  .landing-footer { flex-direction: column; gap: 6px; padding: 18px; text-align: center; font-size: 11px; line-height: 1.5; }
+
+  /* Auth screens — fin du chevauchement .welcome-orbit / texte */
+  .welcome-screen { grid-template-columns: 1fr; }
+  .welcome-art { min-height: 170px; padding: 18px 18px 20px; }
+  .welcome-copy { position: relative; z-index: 2; padding-top: 22px; padding-bottom: 0; }
+  .welcome-copy h1 { font-size: clamp(28px, 7.6vw, 34px); line-height: 1.08; margin-bottom: 8px; }
+  .welcome-copy > p:last-child { font-size: 13px; line-height: 1.5; }
+  .welcome-footnote { margin-top: 10px; font-size: 10px; }
+  .welcome-orbit {
+    top: -18px;
+    right: -28px;
+    width: 150px;
+    opacity: 0.22;
+    pointer-events: none;
+  }
+  .orbit-center { width: 46px; height: 46px; border-radius: 14px; font-size: 16px; }
+  .orbit-node { display: none; }
+  .welcome-form-wrap { min-height: auto; padding: 24px 18px 36px; }
+  .welcome-form > .lp-language-switch { margin: 0 0 14px auto; }
+  .welcome-form h2 { font-size: 28px; }
+  .welcome-form > .muted { font-size: 13px; margin-bottom: 18px; }
+  .welcome-form .button-primary { min-height: 48px; font-size: 14px; }
+  .social-button { min-height: 46px; }
+  .local-data-note { font-size: 11px; }
+
+  /* App Shell — barre basse compacte 64px (≤ 15% écran avec topbar 52px) */
+  .app-shell {
+    display: block;
+    padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+  .app-topbar {
+    height: 52px;
+    padding: 0 12px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .mobile-brand { display: inline-flex; min-width: 0; font-size: 15px; }
+  .mobile-brand strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+  .mobile-brand .brand-mark { width: 28px; height: 28px; flex: 0 0 28px; }
+  .mobile-brand .brand-mark img { width: 100%; height: 100%; object-fit: contain; }
+  .topbar-context { display: none; }
+  .people-search { display: none; }
+  .topbar-user { padding: 2px 2px 2px 8px; gap: 6px; font-size: 11px; flex-shrink: 0; }
+  .topbar-user > span:first-child { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-logout { display: inline-grid; width: 40px; height: 40px; flex-basis: 40px; }
+
+  .sidebar {
+    position: fixed;
+    z-index: 25;
+    inset: auto 0 0;
+    display: block;
+    width: 100%;
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+    background: rgb(255 255 255 / 96%);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    border-right: 0;
+  }
+  html.dark .sidebar,
+  html[data-theme="dark"] .sidebar {
+    background: rgb(33 49 42 / 96%);
+  }
+  .sidebar > .brand,
+  .sidebar-caption,
+  .sidebar-spacer,
+  .sidebar-profile,
+  .nav-header,
+  .nav-count,
+  .nav-group-title {
+    display: none;
+  }
+  .main-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    height: 100%;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .nav-group,
+  .nav-group-list,
+  .nav-group-list-more,
+  .nav-group-list-more.is-open {
+    display: contents;
+  }
+  .nav-link {
+    flex: 0 0 20%;
+    min-width: 64px;
+    min-height: 52px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 3px;
+    font-size: 10px;
+    line-height: 1.1;
+    text-align: center;
+    scroll-snap-align: start;
+    border-radius: 10px;
+    position: relative;
+  }
+  .nav-link > span:not(.glyph):not(.material-symbols-outlined) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-link .glyph,
+  .nav-link .material-symbols-outlined {
+    width: auto;
+    font-size: 20px;
+  }
+  .nav-badge {
+    position: absolute;
+    top: 3px;
+    right: 8px;
+    margin: 0;
+    min-width: 16px;
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+
+  /* Contenu & grilles sur mobile */
+  .page-content { padding: 16px 14px 20px; }
+  .page-heading { align-items: stretch; flex-direction: column; gap: 10px; margin-bottom: 14px; min-height: 0; }
+  .page-heading h1 { font-size: clamp(24px, 6.5vw, 30px); }
+  .page-description { font-size: 13px; line-height: 1.45; }
+  .page-heading > .button { align-self: flex-start; min-height: 44px; padding: 10px 14px; font-size: 13px; max-width: none; }
+  .button { min-height: 44px; }
+  .icon-button { width: 40px; height: 40px; flex-basis: 40px; }
+  .chip-button { min-height: 40px; padding: 8px 13px; font-size: 12px; }
+  .field input, .field select, .field textarea, .reply-form input, .assistant-compose textarea {
+    font-size: 16px; /* empêche le zoom auto iOS */
+    min-height: 44px;
+  }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-card { min-height: 98px; padding: 12px; }
+  .stat-label { font-size: 11px; }
+  .stat-detail { font-size: 10px; }
+  .dashboard-grid, .assistant-layout, .profile-layout, .workspace-layout, .groups-layout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .card { padding: 16px; margin-bottom: 12px; border-radius: 14px; }
+  .settings { grid-template-columns: 1fr; gap: 14px; }
+  .settings-nav { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; }
+  .settings-nav button { min-height: 44px; padding: 10px; font-size: 12px; }
+  .settings-nav small { display: none; }
+  .dropzone { flex-direction: column; text-align: center; padding: 18px; }
+  .setting-row { flex-wrap: wrap; gap: 10px; }
+  .langue-hub, .learning-page { padding: 0; }
+  .langue-grid { grid-template-columns: 1fr; }
+  .langue-header { flex-wrap: wrap; }
+  .langue-start { min-height: 40px; padding: 8px 14px; font-size: 12px; }
+  .niveau-chip { min-height: 36px; padding: 7px 12px; font-size: 12px; }
+  .lesson-card { padding: 20px 16px; }
+  .vocabulary-grid { grid-template-columns: 1fr; }
+  .exercise-actions { flex-direction: column; }
+  .exercise-actions .button { width: 100%; }
+  .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .project-grid { grid-template-columns: 1fr; }
+  .seg.three { grid-template-columns: 1fr; }
+  .toolbar input { min-width: 0; width: 100%; }
+
+  /* Chat mobile */
+  .chat-container {
+    grid-template-columns: 1fr;
+    height: calc(100dvh - 180px - env(safe-area-inset-bottom));
+    min-height: 380px;
+    border-radius: 16px;
+  }
+  .chat-container.has-open .chat-sidebar { display: none; }
+  .chat-container:not(.has-open) .chat-pane { display: none; }
+  .chat-back { display: inline-grid; }
+  .chat-head { padding: 10px 12px; gap: 10px; }
+  .chat-messages { padding: 12px; gap: 10px; }
+  .bubble { max-width: 86%; padding: 10px 12px; font-size: 14px; }
+  .chat-input { gap: 8px; padding: 10px; }
+  .chat-input textarea {
+    min-width: 0;
+    min-height: 44px;
+    max-height: 112px;
+    flex: 1;
+    padding: 10px 12px;
+    font-size: 16px;
+    border-radius: 14px;
+  }
+  .chat-input input { display: none; }
+
+  /* Calendrier lisible sur mobile */
+  .calendar-card { padding: 12px; }
+  .calendar-toolbar { flex-wrap: wrap; gap: 8px; }
+  .calendar-weekday { font-size: 10px; padding: 6px 2px; }
+  .calendar-cell { min-height: 58px; padding: 3px; }
+  .calendar-day { width: 20px; height: 20px; font-size: 10px; }
+  .calendar-event { font-size: 9px; padding: 2px 3px; }
+
+  /* Assistant IA & toast */
+  .assistant-head { padding: 12px; flex-wrap: wrap; }
+  .assistant-compose-actions { gap: 8px; }
+  .assistant-compose-actions .button { width: 100%; }
+  .toast {
+    right: 12px;
+    left: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+  .advancement {
+    right: 12px;
+    left: 12px;
+    min-width: 0;
   }
 }
+
+/* ---------- 4. Petit téléphone (≤ 430px) ---------- */
+@media (max-width: 430px) {
+  .lp-head .brand > span:last-child { display: none; }
+  .mobile-brand strong { max-width: 105px; font-size: 14px; }
+  .topbar-user > span:first-child { display: none; }
+  .stats-grid { grid-template-columns: 1fr; }
+  .category-grid { grid-template-columns: 1fr; }
+  .settings-nav { grid-template-columns: 1fr; }
+  .lp-card { width: min(88vw, 310px); }
+  .record-card .button, .status-select { margin-left: 0; }
+}
+
+/* ---------- 5. Chargement, bannière notifications & mode sombre complet ---------- */
+.page-loading {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--muted);
+  background: var(--paper);
+}
+.notif-push-banner {
+  background: var(--surface-soft);
+  border: 1px dashed var(--border);
+  margin-bottom: 18px;
+}
+.notif-push-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.notif-push-row h3 { margin: 0 0 4px; font-size: 16px; color: var(--forest); }
+.notif-push-row p { margin: 0; }
+
+/* Dark-mode rules covering .theme-dark container as well as html.dark / html[data-theme="dark"] */
+html.dark .app-shell,
+html[data-theme="dark"] .app-shell,
+.app-shell.theme-dark {
+  --cream: #18251f;
+  --paper: #18251f;
+  --ink: #e7eee8;
+  --line: #394a40;
+  --border: #394a40;
+  --surface-soft: #24352d;
+  --forest: #dcebdd;
+  --green: #dcebdd;
+  --muted: #b0c0b5;
+  color: #e7eee8;
+  background: #18251f;
+}
+html.dark .modal-card,
+html[data-theme="dark"] .modal-card,
+.theme-dark .modal-card,
+html.dark .application-card,
+html[data-theme="dark"] .application-card,
+.theme-dark .application-card,
+html.dark .level-hero,
+html[data-theme="dark"] .level-hero,
+.theme-dark .level-hero,
+html.dark .lesson-card,
+html[data-theme="dark"] .lesson-card,
+.theme-dark .lesson-card,
+html.dark .langue-card,
+html[data-theme="dark"] .langue-card,
+.theme-dark .langue-card,
+html.dark .stat-card,
+html[data-theme="dark"] .stat-card,
+.theme-dark .stat-card,
+html.dark .category-tile,
+html[data-theme="dark"] .category-tile,
+.theme-dark .category-tile,
+html.dark .project-card,
+html[data-theme="dark"] .project-card,
+.theme-dark .project-card,
+html.dark .people-results,
+html[data-theme="dark"] .people-results,
+.theme-dark .people-results,
+html.dark .table-wrap,
+html[data-theme="dark"] .table-wrap,
+.theme-dark .table-wrap {
+  color: #e7eee8;
+  background: #21312a;
+  border-color: #394a40;
+}
+html.dark .notif-push-banner,
+html[data-theme="dark"] .notif-push-banner,
+.theme-dark .notif-push-banner,
+html.dark .vocabulary-item,
+html[data-theme="dark"] .vocabulary-item,
+.theme-dark .vocabulary-item,
+html.dark .nav-picker,
+html[data-theme="dark"] .nav-picker,
+.theme-dark .nav-picker,
+html.dark .audience,
+html[data-theme="dark"] .audience,
+.theme-dark .audience {
+  color: #e7eee8;
+  background: #24352d;
+  border-color: #394a40;
+}
+html.dark .langue-chip,
+html[data-theme="dark"] .langue-chip,
+.theme-dark .langue-chip,
+html.dark .niveau-chip,
+html[data-theme="dark"] .niveau-chip,
+.theme-dark .niveau-chip,
+html.dark .nav-chip,
+html[data-theme="dark"] .nav-chip,
+.theme-dark .nav-chip,
+html.dark .chip-button,
+html[data-theme="dark"] .chip-button,
+.theme-dark .chip-button,
+html.dark .exercise-input,
+html[data-theme="dark"] .exercise-input,
+.theme-dark .exercise-input,
+html.dark .toolbar input,
+html[data-theme="dark"] .toolbar input,
+html.dark .toolbar select,
+html[data-theme="dark"] .toolbar select,
+.theme-dark .toolbar select,
+html.dark .search-field input,
+html[data-theme="dark"] .search-field input,
+.theme-dark .search-field input,
+html.dark .setting-form input,
+html[data-theme="dark"] .setting-form input,
+.theme-dark .setting-form input {
+  color: #e7eee8;
+  background: #18251f;
+  border-color: #526459;
+}
+html.dark .langue-card.active-learning,
+html[data-theme="dark"] .langue-card.active-learning,
+.theme-dark .langue-card.active-learning {
+  background: #3a2a22;
+  border-color: var(--orange);
+}
+html.dark .langue-chip.on,
+html[data-theme="dark"] .langue-chip.on,
+.theme-dark .langue-chip.on,
+html.dark .niveau-chip.on,
+html[data-theme="dark"] .niveau-chip.on,
+.theme-dark .niveau-chip.on,
+html.dark .chip-button.on,
+html[data-theme="dark"] .chip-button.on,
+.theme-dark .chip-button.on {
+  color: #fff;
+  background: #38664f;
+  border-color: #4f8a6c;
+}
+html.dark .data-table th,
+html[data-theme="dark"] .data-table th,
+.theme-dark .data-table th {
+  color: #b7c5ba;
+  background: #18251f;
+  border-color: #394a40;
+}
+html.dark .data-table td,
+html[data-theme="dark"] .data-table td,
+.theme-dark .data-table td {
+  color: #e7eee8;
+  border-color: #394a40;
+}
+html.dark .card h2,
+html[data-theme="dark"] .card h2,
+.theme-dark .card h2,
+html.dark .modal-heading h2,
+html[data-theme="dark"] .modal-heading h2,
+.theme-dark .modal-heading h2,
+html.dark .application-card h3,
+html[data-theme="dark"] .application-card h3,
+.theme-dark .application-card h3,
+html.dark .exercise-question,
+html[data-theme="dark"] .exercise-question,
+.theme-dark .exercise-question,
+html.dark .tree-view h3,
+html[data-theme="dark"] .tree-view h3,
+.theme-dark .tree-view h3,
+html.dark .notif-push-row h3,
+html[data-theme="dark"] .notif-push-row h3,
+.theme-dark .notif-push-row h3 {
+  color: #dcebdd;
+}
+html.dark .level-ring > div,
+html[data-theme="dark"] .level-ring > div,
+.theme-dark .level-ring > div {
+  background: #21312a;
+  color: #e7eee8;
+}
+html.dark .bubble.selected,
+html[data-theme="dark"] .bubble.selected,
+.theme-dark .bubble.selected {
+  outline: 2px solid var(--orange);
+}
+html.dark .bubble.me,
+html[data-theme="dark"] .bubble.me,
+.theme-dark .bubble.me {
+  background: #38664f;
+  color: #fff;
+}
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.data-table {
+  min-width: 560px;
+}
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.niveau-chip.on {
+  border-color: var(--forest);
+  background: var(--green-soft);
+  color: var(--forest);
+}
+.edit-box {
+  display: grid;
+  gap: 8px;
+}
+.edit-box textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+@media (max-width: 768px) {
+  .modal-card {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 28px);
+    overflow-y: auto;
+    padding: 18px 16px;
+  }
+  .application-card header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .level-hero {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+  .level-numbers {
+    justify-content: center;
+  }
+  .notif-push-row .button {
+    width: 100%;
+  }
+}
+

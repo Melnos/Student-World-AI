@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { addLog, prefsOf } from "./accounts";
+import { passwordProblem, prefsOf } from "./accounts";
 import type { Account, Prefs } from "./accounts";
+import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, SPECIALTIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
 import { Avatar, Btn, Field, Heading, Sym } from "./ui";
@@ -21,18 +22,18 @@ const SECTIONS: { id: Section; labelKey: string; icon: string; hintKey: string }
   { id: "apropos", labelKey: "settingsSectionAbout", icon: "info", hintKey: "settingsHintAbout" },
 ];
 
-const NAV_OPTIONS: { id: PageId; label: string; icon: string }[] = [
-  { id: "tableau-de-bord", label: "Tableau de bord", icon: "dashboard" },
-  { id: "opportunites", label: "Opportunités", icon: "work_outline" },
-  { id: "suivi-candidatures", label: "Candidatures", icon: "assignment" },
-  { id: "calendrier", label: "Calendrier", icon: "calendar_month" },
-  { id: "bibliotheque", label: "Bibliothèque", icon: "auto_stories" },
-  { id: "espace-travail", label: "Espace de travail", icon: "edit_note" },
-  { id: "assistant-ia", label: "Assistant IA", icon: "smart_toy" },
-  { id: "communaute", label: "Entraide", icon: "volunteer_activism" },
-  { id: "messages", label: "Messages", icon: "chat" },
-  { id: "progression", label: "Progression", icon: "military_tech" },
-  { id: "notifications", label: "Notifications", icon: "notifications" },
+const NAV_OPTIONS: { id: PageId; labelKey: string; icon: string }[] = [
+  { id: "tableau-de-bord", labelKey: "dashboard", icon: "dashboard" },
+  { id: "opportunites", labelKey: "opportunities", icon: "work_outline" },
+  { id: "suivi-candidatures", labelKey: "applicationTracking", icon: "assignment" },
+  { id: "calendrier", labelKey: "calendar", icon: "calendar_month" },
+  { id: "bibliotheque", labelKey: "library", icon: "auto_stories" },
+  { id: "espace-travail", labelKey: "workspace", icon: "edit_note" },
+  { id: "assistant-ia", labelKey: "assistantIA", icon: "smart_toy" },
+  { id: "communaute", labelKey: "peerSupport", icon: "volunteer_activism" },
+  { id: "messages", labelKey: "messages", icon: "chat" },
+  { id: "progression", labelKey: "progress", icon: "military_tech" },
+  { id: "notifications", labelKey: "notifications", icon: "notifications" },
 ];
 
 function resizeToDataUrl(file: File, size = 256): Promise<string> {
@@ -61,8 +62,10 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const setPref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => {
     update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), [key]: value } } : a)) }));
@@ -86,13 +89,25 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
     try { patch({ photo: await resizeToDataUrl(file) }); notify(t("settingsPhotoUpdated", language)); } catch { notify(t("settingsImageReadError", language)); }
   }
   function onDrop(e: DragEvent<HTMLDivElement>) { e.preventDefault(); setDrag(false); void takePhoto(e.dataTransfer.files[0]); }
+  const resolveField = (value: string) => {
+    const idx = FAMILIES.findIndex((field, optionIndex) =>
+      field === value ||
+      t(`authFieldOption${optionIndex}`, language) === value ||
+      t(`authFieldOption${optionIndex}`, language === "en" ? "fr" : "en") === value,
+    );
+    return idx < 0 ? "" : FAMILIES[idx] ?? "";
+  };
+  const fieldLabel = (field: string) => {
+    const idx = FAMILIES.indexOf(field);
+    return idx < 0 ? field : t(`authFieldOption${idx}`, language);
+  };
   function saveAccount(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget); const v = (k: string) => String(f.get(k) ?? "").trim();
     const changes: Partial<Account> = { name: v("name"), phone: v("phone"), bio: v("bio") };
     if (account.student) {
-      const field = v("field");
-      if (!FAMILIES.includes(field)) { notify(t("settingsChooseFieldError", language)); return; }
+      const field = resolveField(v("field"));
+      if (!field) { notify(t("settingsChooseFieldError", language)); return; }
       changes.student = { university: v("university"), field, specialty: v("specialty") };
       onProfileSaved?.(v("name"), v("university"), field, v("specialty"));
     }
@@ -119,7 +134,7 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
             <Field label={t("settingsPhone", language)}><input name="phone" type="tel" defaultValue={account.phone ?? ""} maxLength={30} placeholder="+000 00 00 00 00" /></Field>
               {account.student && <>
               <Field label={t("settingsUniversity", language)}><input name="university" defaultValue={account.student.university} required maxLength={120} /></Field>
-              <Field label={t("settingsField", language)}><input name="field" list="settings-families" defaultValue={account.student.field} required onChange={(e) => setFamily(e.target.value)} /><datalist id="settings-families">{FAMILIES.map((f) => <option key={f} value={f} />)}</datalist></Field>
+              <Field label={t("settingsField", language)}><input name="field" list="settings-families" defaultValue={fieldLabel(account.student.field)} required onChange={(e) => setFamily(resolveField(e.target.value) || e.target.value)} /><datalist id="settings-families">{FAMILIES.map((f, index) => <option key={f} value={t(`authFieldOption${index}`, language)} />)}</datalist></Field>
               <Field label={t("settingsSpecialty", language)}><input name="specialty" list="settings-spec" defaultValue={account.student.specialty} maxLength={120} /><datalist id="settings-spec">{(SPECIALTIES[family] ?? []).map((s) => <option key={s} value={s} />)}</datalist></Field></>}
             <Field label={t("settingsAboutYou", language)}><textarea name="bio" rows={3} defaultValue={account.bio ?? ""} maxLength={300} /></Field>
             <div><Btn type="submit">{t("settingsSave", language)}</Btn></div>
@@ -172,16 +187,34 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
               <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPref("reduceMotion", e.target.checked)} />
             </div>
             {account.role === "student" && (
-              <div className="setting-stack">
-                <span><strong>Barre de navigation mobile</strong><small>Choisis jusqu'à 5 pages fréquentes à afficher en bas.</small></span>
-                <div className="nav-picker">
-                  {NAV_OPTIONS.map((opt) => (
-                    <button key={opt.id} type="button" className={`nav-chip ${prefs.mobileNav?.includes(opt.id) ? "on" : ""}`} onClick={() => toggleNav(opt.id)}>
-                      <Sym>{opt.icon}</Sym><span>{opt.label}</span>
-                    </button>
-                  ))}
+              <>
+                <div className="setting-row">
+                  <span><strong>{t("navShowFrequent", language)}</strong></span>
+                  <select
+                    onChange={(e) => setPref("navOrder", e.target.value as "frequent" | "custom")}
+                    value={prefs.navOrder ?? "frequent"}
+                  >
+                    <option value="frequent">{t("navShowFrequent", language)}</option>
+                    <option value="custom">{t("navCustomOrder", language)}</option>
+                  </select>
                 </div>
-              </div>
+                <div className="setting-row">
+                  <span><strong>{t("navNavigationPreference", language)}</strong></span>
+                  <p className="muted small">
+                    {t("navMostVisited", language)}: {language === "fr" ? "pages les plus visitées en premier" : "most visited pages first"}
+                  </p>
+                </div>
+                <div className="setting-stack">
+                  <span><strong>{language === "fr" ? "Barre de navigation mobile" : "Mobile navigation bar"}</strong><small>{language === "fr" ? "Choisis jusqu’à 5 pages fréquentes à afficher en bas." : "Pick up to 5 frequent pages to display at the bottom."}</small></span>
+                  <div className="nav-picker">
+                    {NAV_OPTIONS.map((opt) => (
+                      <button key={opt.id} type="button" className={`nav-chip ${prefs.mobileNav?.includes(opt.id) ? "on" : ""}`} onClick={() => toggleNav(opt.id)}>
+                        <Sym>{opt.icon}</Sym><span>{t(opt.labelKey, language)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
           </section>
         )}
@@ -189,36 +222,58 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
           <section className="card">
             <p className="eyebrow">{t("settingsSectionSecurity", language)}</p>
             <h2>{t("settingsSecurityTitle", language)}</h2>
-            <p className="muted">{t("settingsSecuritySoon", language)}</p>
+            <p className="muted">{language === "fr" ? "Modifie ton mot de passe à tout moment pour sécuriser ton compte." : "Update your password at any time to keep your account secure."}</p>
             <div>
-              <Btn kind="quiet" onClick={() => notify(t("settingsResetPasswordSoon", language))}>
+              <Btn kind="quiet" onClick={() => setShowChangePassword((prev) => !prev)}>
                 {t("settingsResetPassword", language)}
               </Btn>
-              {/* NEW: Change password feature */}
               {showChangePassword && (
-                <div className="setting-form">
+                <form className="setting-form" onSubmit={(e) => {
+                  e.preventDefault();
+                  if (savingPassword) return;
+                  if (!currentPassword) {
+                    notify(language === "fr" ? "Entre ton mot de passe actuel." : "Enter your current password.");
+                    return;
+                  }
+                  const problem = passwordProblem(newPassword);
+                  if (problem) {
+                    notify(problem);
+                    return;
+                  }
+                  if (newPassword !== confirmPassword) {
+                    notify(t("settingsPasswordMismatch", language));
+                    return;
+                  }
+                  setSavingPassword(true);
+                  void updateCurrentPassword(currentPassword, newPassword)
+                    .then(() => {
+                      notify(t("settingsPasswordUpdated", language));
+                      setShowChangePassword(false);
+                      setCurrentPassword("");
+                      setNewPassword("");
+                      setConfirmPassword("");
+                    })
+                    .catch((error: unknown) => {
+                      notify(error instanceof Error ? error.message : (language === "fr" ? "Impossible de mettre à jour le mot de passe." : "Unable to update password."));
+                    })
+                    .finally(() => setSavingPassword(false));
+                }}>
+                  <div className="setting-row">
+                    <span><strong>{language === "fr" ? "Mot de passe actuel" : "Current password"}</strong></span>
+                    <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+                  </div>
                   <div className="setting-row">
                     <span><strong>{t("settingsNewPassword", language)}</strong></span>
-                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                    <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} />
                   </div>
                   <div className="setting-row">
                     <span><strong>{t("settingsConfirmPassword", language)}</strong></span>
-                    <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                    <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} />
                   </div>
-                  <Btn kind="primary" onClick={() => {
-                    if (newPassword !== confirmPassword) {
-                      notify(t("settingsPasswordMismatch", language));
-                    } else {
-                      // TODO: Call backend to update password
-                      notify(t("settingsPasswordUpdated", language));
-                      setShowChangePassword(false);
-                      setNewPassword("");
-                      setConfirmPassword("");
-                    }
-                  }}>
-                    {t("settingsSavePassword", language)}
+                  <Btn type="submit" kind="primary" disabled={savingPassword}>
+                    {savingPassword ? (language === "fr" ? "Enregistrement…" : "Saving…") : t("settingsSavePassword", language)}
                   </Btn>
-                </div>
+                </form>
               )}
             </div>
           </section>
@@ -244,28 +299,6 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
             </p>
           </section>
         )}
-        {section === "apparence" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionAppearance", language)}</p>
-            <h2>{t("settingsAppearanceTitle", language)}</h2>
-            <div className="setting-row">
-              <span><strong>{t("navShowFrequent", language)}</strong></span>
-              <select
-                onChange={(e) => setPref("navOrder", e.target.value as "frequent" | "custom")}
-                defaultValue={prefs.navOrder ?? "frequent"}
-              >
-                <option value="frequent">{t("navShowFrequent", language)}</option>
-                <option value="custom">{t("navCustomOrder", language)}</option>
-              </select>
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("navNavigationPreference", language)}</strong></span>
-              <p className="muted small">
-                {t("navMostVisited", language)}: pages les plus visitées en premier
-              </p>
-            </div>
-          </section>
-        )}
         {section === "apropos" && (
           <section className="card">
             <p className="eyebrow">{t("settingsSectionAbout", language)}</p>
@@ -277,7 +310,7 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
               <span>{t("settingsAboutPlatform", language)}</span>
             </div>
             <div className="setting-row">
-              <span>{t("settingsCopyright", language)} © 2024 Student World AI</span>
+              <span>{t("settingsCopyright", language)} © {new Date().getFullYear()} Student World AI</span>
             </div>
           </section>
         )}
@@ -285,5 +318,3 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
     </div>
   </>);
 }
-void addLog;
-void addLog;

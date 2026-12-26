@@ -35,11 +35,34 @@ export default function LangueHub({
     }));
   };
 
-  const startLearning = (code: string) => {
-    updateData(prev => ({
-      ...prev,
-      languageLearning: { ...prev.languageLearning, targetLanguage: code }
-    }));
+  const selectedLevelFor = (code: string) =>
+    progress.find((p) => p.languageCode === code)?.level ?? "Débutant";
+
+  const selectLevel = (code: string, level: string) => {
+    updateData((prev) => {
+      const existing = prev.languageLearning.progress.find((p) => p.languageCode === code);
+      const nextProgress = existing
+        ? prev.languageLearning.progress.map((p) => (p.languageCode === code ? { ...p, level } : p))
+        : [...prev.languageLearning.progress, { languageCode: code, level, lessonsCompleted: 0, totalLessons: 10, lastPracticed: new Date().toISOString() }];
+      return {
+        ...prev,
+        languageLearning: { ...prev.languageLearning, targetLanguage: code, progress: nextProgress },
+      };
+    });
+  };
+
+  const startLearning = (code: string, level?: string) => {
+    updateData((prev) => {
+      const existing = prev.languageLearning.progress.find((p) => p.languageCode === code);
+      const chosenLevel = level ?? existing?.level ?? "Débutant";
+      const nextProgress = existing
+        ? prev.languageLearning.progress.map((p) => (p.languageCode === code ? { ...p, level: chosenLevel } : p))
+        : [...prev.languageLearning.progress, { languageCode: code, level: chosenLevel, lessonsCompleted: 0, totalLessons: 10, lastPracticed: new Date().toISOString() }];
+      return {
+        ...prev,
+        languageLearning: { ...prev.languageLearning, targetLanguage: code, progress: nextProgress },
+      };
+    });
     navigate("lecon-langue");
   };
 
@@ -96,7 +119,14 @@ export default function LangueHub({
               </div>
               <div className="langue-niveaux">
                 {l.niveaux.map((niveau) => (
-                  <button key={niveau} type="button" className="niveau-chip">{niveau}</button>
+                  <button
+                    key={niveau}
+                    type="button"
+                    className={`niveau-chip ${selectedLevelFor(l.code) === niveau ? "on" : ""}`}
+                    onClick={() => selectLevel(l.code, niveau)}
+                  >
+                    {niveau}
+                  </button>
                 ))}
               </div>
             </article>
@@ -109,18 +139,21 @@ export default function LangueHub({
         <h2>Bienvenue sur l’espace langues</h2>
         {progress.length > 0 ? (
           <div className="progress-list">
-            {progress.map(p => (
-              <div key={p.languageCode} className="progress-item">
-                <div className="progress-info">
-                  <strong>{langues.find(l => l.code === p.languageCode)?.nom}</strong>
-                  <span>{p.level}</span>
+            {progress.map((p) => {
+              const pct = p.totalLessons > 0 ? Math.min(100, Math.round((p.lessonsCompleted / p.totalLessons) * 100)) : 0;
+              return (
+                <div key={p.languageCode} className="progress-item">
+                  <div className="progress-info">
+                    <strong>{langues.find((l) => l.code === p.languageCode)?.nom ?? p.languageCode}</strong>
+                    <span>{p.level}</span>
+                  </div>
+                  <div className="progress-bar-bg">
+                    <div className="progress-bar-fill" style={{ width: `${pct}%` }}></div>
+                  </div>
+                  <p className="muted">{p.lessonsCompleted} / {p.totalLessons} leçons terminées</p>
                 </div>
-                <div className="progress-bar-bg">
-                  <div className="progress-bar-fill" style={{ width: `${(p.lessonsCompleted / p.totalLessons) * 100}%` }}></div>
-                </div>
-                <p className="muted">{p.lessonsCompleted} / {p.totalLessons} leçons terminées</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <p className="muted">Sélectionne une langue ci-dessus pour commencer à suivre tes leçons et ta progression.</p>

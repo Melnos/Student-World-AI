@@ -17,7 +17,21 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
+function parseAllowedOrigins() {
+  const raw = (process.env.CORS_ORIGIN || "").trim();
+  if (!raw) return [];
+  return raw.split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean);
+}
+
+const allowedOrigins = parseAllowedOrigins();
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    if (allowedOrigins.length === 0) return callback(null, true);
+    return callback(null, false);
+  },
+}));
 app.use(express.json({ limit: "1mb" }));
 
 const upload = multer({
@@ -25,28 +39,67 @@ const upload = multer({
   limits: { fileSize: 25 * 1024 * 1024 }
 });
 
+// ── Initialisation Firebase Admin & Supabase ─────────────────────────────────
+
+let adminInitialized = false;
+let db = null;
+
+if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  try {
+    const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!admin.apps.length) {
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+      });
+    }
+    db = admin.firestore();
+    adminInitialized = true;
+    console.log("Firebase Admin et Firestore initialisés");
+  } catch (error) {
+    console.error("Erreur d’initialisation Firebase Admin :", error.message);
+  }
+} else {
+  console.warn("FIREBASE_SERVICE_ACCOUNT_JSON non configuré — routes authentifiées désactivées");
+}
+
+const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+const supabaseBucket = (process.env.SUPABASE_BUCKET || "library").trim();
+
+const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey, {
+  auth: { persistSession: false }
+}) : null;
+const openAIBaseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
+const openAIModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const sharedStateRef = db ? db.collection("sharedData").doc("state") : null;
+
 // ── Gestion des fournisseurs IA ──────────────────────────────────────────────
+
+function isAllowedAiUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:") return true;
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Parse un objet fournisseur JSON en normalisant les noms de champs.
  * Accepte: apiKey / api_key / key, baseUrl / base_url / endpoint, model
- * Retourne { key, baseUrl, model } avec key masqué pour le logging.
  */
 function parseProvider(raw) {
   if (!raw) return null;
   const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!obj || typeof obj !== "object") return null;
 
-  // Normaliser la clé API (apiKey / api_key / key)
-  let apiKey = obj.apiKey || obj.api_key || obj.key || null;
-
-  // Normaliser l'URL de base (baseUrl / base_url / endpoint)
-  let baseUrl = obj.baseUrl || obj.base_url || obj.endpoint || null;
-
-  // Normaliser le modèle
+  const apiKey = obj.apiKey || obj.api_key || obj.key || null;
+  const baseUrl = obj.baseUrl || obj.base_url || obj.endpoint || null;
   const model = obj.model || "gpt-4o-mini";
-
-  // Sécurité : ne jamais retourner la clé en clair; on la masque pour le logging
-  // La clé est stockée séparément dans la structure Provider
 
   return { apiKey, baseUrl, model };
 }
@@ -57,44 +110,17 @@ function parseProvider(raw) {
  */
 class AiProviders {
   constructor() {
-    // Essayer de parser AI_PROVIDERS_JSON en premier
-    let providersJson = process.env.AI_PROVIDERS_JSON;
-
-    // Fallback vers OPENAI_BASE_URL + OPENAI_API_KEY si vide
-    if (!providersJson || providersJson.trim() === "") {
-      const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
-      const apiKey = process.env.OPENAI_API_KEY;
-      const googleApiKey = process.env.GOOGLE_AI_KEY;
-
-      if (googleApiKey) {
-        this.providers.push({
-          key: googleApiKey,
-          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
-          model: process.env.GOOGLE_MODEL || "gemini-1.5-flash"
-        });
-        console.log("Fournisseur Google Gemini configuré via GOOGLE_AI_KEY");
-      }
-
-      if (apiKey) {
-        this.providers.push({
-          key: apiKey,
-          baseUrl: baseUrl,
-          model: process.env.OPENAI_MODEL || "gpt-4o-mini"
-        });
-        console.log("Fournisseur OpenAI configuré via OPENAI_API_KEY");
-      }
-    }
-
     this.providers = [];
     this.currentIndex = 0;
 
-    if (providersJson) {
+    const providersJson = process.env.AI_PROVIDERS_JSON;
+    if (providersJson && providersJson.trim() !== "") {
       try {
         const rawArray = JSON.parse(providersJson);
         if (Array.isArray(rawArray)) {
           for (const raw of rawArray) {
             const parsed = parseProvider(raw);
-            if (parsed && parsed.apiKey && parsed.baseUrl) {
+            if (parsed && parsed.apiKey && parsed.baseUrl && isAllowedAiUrl(parsed.baseUrl)) {
               this.providers.push({
                 key: parsed.apiKey,
                 baseUrl: parsed.baseUrl,
@@ -102,7 +128,7 @@ class AiProviders {
               });
               console.log(`Fournisseur IA ajouté : ${parsed.baseUrl} (modèle: ${parsed.model})`);
             } else {
-              console.warn("Fournisseur IA ignoré : clé ou URL manquante");
+              console.warn("Fournisseur IA ignoré : clé manquante ou URL invalide/non HTTPS");
             }
           }
         }
@@ -111,11 +137,9 @@ class AiProviders {
       }
     }
 
-    // Fallback ou variables individuelles (Google AI Studio, Grok/xAI, OpenAI)
     const googleApiKey = process.env.GOOGLE_AI_KEY;
     const grokApiKey = process.env.GROK_API_KEY;
     const apiKey = process.env.OPENAI_API_KEY;
-    const baseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
 
     if (googleApiKey) {
       this.providers.push({
@@ -135,11 +159,11 @@ class AiProviders {
       console.log("Fournisseur Grok (xAI) configuré");
     }
 
-    if (apiKey && this.providers.length === 0) {
+    if (apiKey && isAllowedAiUrl(openAIBaseUrl)) {
       this.providers.push({
         key: apiKey,
-        baseUrl: baseUrl,
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini"
+        baseUrl: openAIBaseUrl,
+        model: openAIModel
       });
       console.log("Fournisseur OpenAI configuré");
     }
@@ -147,30 +171,20 @@ class AiProviders {
     if (this.providers.length === 0) {
       console.warn("Aucun fournisseur IA configuré — les requêtes IA échoueront");
     } else {
-      console.log(` ${this.providers.length} fournisseur(s) IA configuré(s)`);
+      console.log(`${this.providers.length} fournisseur(s) IA configuré(s)`);
     }
+  }
 
-  /**
-   * Obtenir le fournisseur actuel (round-robin)
-   */
   getCurrent() {
     if (this.providers.length === 0) return null;
     return this.providers[this.currentIndex];
   }
 
-  /**
-   * Passer au fournisseur suivant (round-robin)
-   */
   next() {
     if (this.providers.length === 0) return;
     this.currentIndex = (this.currentIndex + 1) % this.providers.length;
   }
 
-  /**
-   * Faire bascule vers le fournisseur suivant en cas d'erreur.
-   * À appeler lorsqu'on reçoit une erreur rétryable (401, 403, 408, 429, 5xx, timeout).
-   * Retourne true si un fournisseur suivant a été sélectionné, false sinon.
-   */
   retry() {
     if (this.providers.length <= 1) return false;
     this.next();
@@ -183,13 +197,7 @@ const aiProviders = new AiProviders();
 // Helper : détecter les erreurs rétryables
 function isRetryableError(statusCode) {
   if (statusCode === undefined) return true; // timeout ou erreur réseau
-  return [
-    401, // Non autorisé - clé invalide
-    403, // Interdit - clé refusée
-    408, // Délai dépassé
-    429, // Trop de requêtes
-    500, 502, 503, 504 // Erreurs serveur
-  ].includes(statusCode);
+  return [401, 403, 408, 429, 500, 502, 503, 504].includes(statusCode);
 }
 
 /* ── Point de terminaison IA ────────────────────────────────────────────── */
@@ -202,14 +210,18 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
     return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
   }
 
-  // Essayer avec chaque fournisseur en rotation jusqu'à épuisement
   let attempts = 0;
-  const maxAttempts = aiProviders.providers.length || 1;
+  const maxAttempts = aiProviders.providers.length;
+  if (maxAttempts === 0) {
+    return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
+  }
 
   while (attempts < maxAttempts) {
     const provider = aiProviders.getCurrent();
-    if (!provider) {
-      return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
+    if (!provider || !isAllowedAiUrl(provider.baseUrl)) {
+      aiProviders.next();
+      attempts++;
+      continue;
     }
 
     const baseUrl = provider.baseUrl;
@@ -222,10 +234,9 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          // JAMAIS logger la clé ; on l'envoie directement
           Authorization: `Bearer ${apiKey}`
         },
-        body: JSON.stringify({ model: model, messages }),
+        body: JSON.stringify({ model, messages }),
         signal: AbortSignal.timeout(30000)
       });
 
@@ -235,7 +246,6 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
         const result = await response.json();
         const reply = result.choices?.[0]?.message?.content;
         if (typeof reply !== "string" || !reply.trim()) {
-          // Réessayer avec le fournisseur suivant
           aiProviders.next();
           attempts++;
           continue;
@@ -243,44 +253,24 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
         return res.json({ modelUsed: model, reply: reply.trim() });
       }
 
-      // Gestion de la bascule automatique
       if (isRetryableError(statusCode)) {
-        // Ne JAMAIS logger la clé API, seulement le code d'état
         console.error("Fournisseur IA retour statut %d, bascule vers le suivant", statusCode);
         aiProviders.next();
         attempts++;
-        if (attempts >= maxAttempts) {
-          return res.status(502).json({ error: "Tous les fournisseurs IA ont refusé la requête. Réessaie plus tard." });
-        }
-        continue; // Essayer le fournisseur suivant
+        continue;
       }
 
-      // Erreur non rétryable (400, 404, etc.)
       console.error("Fournisseur IA erreur non rétryable : %d", statusCode);
       return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
-
     } catch (fetchError) {
-      // Erreur réseau / timeout
       console.error("Erreur requête fournisseur IA :", fetchError.message);
       aiProviders.next();
       attempts++;
-      if (attempts >= maxAttempts) {
-        return res.status(502).json({ error: "Tous les fournisseurs IA sont injoignables. Réessaie plus tard." });
-      }
-      continue; // Essayer le fournisseur suivant
     }
   }
 
-  // Si on sort de la boucle sans succès
   return res.status(502).json({ error: "Tous les fournisseurs IA ont échoué. Réessaie plus tard." });
 });
-
-const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey, {
-  auth: { persistSession: false }
-}) : null;
-const openAIBaseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
-const openAIModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
-const sharedStateRef = db ? db.collection("sharedData").doc("state") : null;
 
 function requireDatabase(res) {
   if (!db || !adminInitialized) {
@@ -429,7 +419,7 @@ app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
       const replaceId = (id) => id === oldId || id === email ? uid : id;
       const accounts = shared.accounts.filter((item) => item.email !== email && item.id !== uid).map(withoutLegacyCredentials);
       accounts.push(account);
-      const threads = shared.threads.map((thread) => {
+      const threads = (shared.threads || []).map((thread) => {
         const reads = { ...(thread.reads || {}) };
         if (oldId && oldId !== uid && reads[oldId] !== undefined) {
           reads[uid] = reads[oldId];
@@ -446,16 +436,16 @@ app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
       transaction.set(sharedStateRef, {
         ...shared,
         accounts,
-        library: shared.library.map((item) => ({ ...item, depositorId: replaceId(item.depositorId) })),
-        offers: shared.offers.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
-        received: shared.received.map((item) => ({ ...item, ownerId: replaceId(item.ownerId), applicantId: replaceId(item.applicantId) })),
-        projects: shared.projects.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
-        posts: shared.posts.map((item) => ({
+        library: (shared.library || []).map((item) => ({ ...item, depositorId: replaceId(item.depositorId) })),
+        offers: (shared.offers || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        received: (shared.received || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId), applicantId: replaceId(item.applicantId) })),
+        projects: (shared.projects || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        posts: (shared.posts || []).map((item) => ({
           ...item, authorId: replaceId(item.authorId),
           helpers: (item.helpers || []).map((helper) => ({ ...helper, id: replaceId(helper.id) }))
         })),
-        proposals: shared.proposals.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
-        verified: shared.verified.map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        proposals: (shared.proposals || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
+        verified: (shared.verified || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
         threads, session: null, revision: Number(shared.revision || 0) + 1,
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       });
@@ -563,19 +553,24 @@ app.all("/api/data", (req, res) => {
 });
 
 
-app.post("/api/documents/upload", verifyFirebaseToken, upload.single("file"), async (req, res) => {
+app.post("/api/documents/upload", verifyFirebaseToken, requireActiveUser, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });
     }
     if (!db || !supabase) {
-      return res.status(500).json({ error: "Firestore or Supabase storage not initialized" });
+      return res.status(503).json({ error: "Firestore or Supabase storage not initialized" });
     }
 
     const uid = req.user.uid;
-    const visibility = req.body.visibility || "private";
-    const title = req.body.title || req.file.originalname;
-    const docId = req.body.docId || crypto.randomUUID();
+    const visibility = req.body.visibility === "public" ? "public" : "private";
+    const title = String(req.body.title || req.file.originalname).trim().slice(0, 255);
+    const docId = typeof req.body.docId === "string" && req.body.docId.trim()
+      ? req.body.docId.trim()
+      : crypto.randomUUID();
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(docId)) {
+      return res.status(400).json({ error: "Identifiant de document invalide." });
+    }
 
     const fileBuffer = req.file.buffer;
     const sha256 = crypto.createHash("sha256").update(fileBuffer).digest("hex");
@@ -621,6 +616,13 @@ app.post("/api/documents/upload", verifyFirebaseToken, upload.single("file"), as
 
       if (uploadError) {
         console.error("Supabase upload error:", uploadError);
+        await db.runTransaction(async (transaction) => {
+          const blobSnap = await transaction.get(blobRef);
+          if (!blobSnap.exists) return;
+          const nextCount = (blobSnap.data().refCount || 1) - 1;
+          if (nextCount <= 0) transaction.delete(blobRef);
+          else transaction.update(blobRef, { refCount: nextCount });
+        }).catch((rollbackError) => console.error("Blob refCount rollback failed:", rollbackError));
         return res.status(500).json({ error: "Failed to upload file to storage" });
       }
     }
@@ -667,13 +669,16 @@ app.post("/api/documents/upload", verifyFirebaseToken, upload.single("file"), as
   }
 });
 
-app.delete("/api/documents/:docId", verifyFirebaseToken, async (req, res) => {
+app.delete("/api/documents/:docId", verifyFirebaseToken, requireActiveUser, async (req, res) => {
   try {
     const { docId } = req.params;
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(docId)) {
+      return res.status(400).json({ error: "Invalid document ID" });
+    }
     const uid = req.user.uid;
 
     if (!db || !supabase) {
-      return res.status(500).json({ error: "Firestore or Supabase storage not initialized" });
+      return res.status(503).json({ error: "Firestore or Supabase storage not initialized" });
     }
 
     const docRef = db.collection("documents").doc(docId);
@@ -900,8 +905,10 @@ app.post("/api/chat/attachments/upload", verifyFirebaseToken, requireActiveUser,
     if (error) throw error;
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     try {
+      const viewOnce = req.body?.viewOnce === "true";
       await db.collection("chat_attachments").doc(`${threadId}__${messageId}`).create({
         threadId, messageId, ownerId: req.user.uid, path, fileName, contentType, fileSize: req.file.size,
+        viewOnce,
         expiresAt: admin.firestore.Timestamp.fromDate(expiresAt)
       });
     } catch (error) {
@@ -944,6 +951,11 @@ app.get("/api/chat/attachments/:threadId/:messageId/download-url", verifyFirebas
     }
     const { data, error } = await supabase.storage.from(supabaseBucket).createSignedUrl(attachment.path, 60);
     if (error) throw error;
+    if (attachment.viewOnce && attachment.ownerId !== req.user.uid) {
+      await attachmentRef.update({ expiresAt: admin.firestore.Timestamp.fromDate(new Date(0)) }).catch((err) => {
+        console.error("Failed to expire view-once attachment:", err);
+      });
+    }
     return res.json({ url: data.signedUrl });
   } catch (error) {
     console.error("Chat attachment download URL creation failed:", error);
@@ -971,49 +983,7 @@ async function cleanupExpiredChatAttachments() {
   }
 }
 
-app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res) => {
-  const messages = req.body?.messages;
-  if (!Array.isArray(messages) || messages.length === 0 || messages.length > 20 ||
-      !messages.every((message) => message && ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string" && message.content.trim().length > 0 && message.content.length <= 16000)) {
-    return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
-  }
-  if (!process.env.OPENAI_API_KEY) {
-    return res.status(503).json({ error: "Le secret OPENAI_API_KEY n’est pas configuré sur le backend Render." });
-  }
-  let baseUrl;
-  try {
-    baseUrl = new URL(openAIBaseUrl);
-  } catch {
-    return res.status(503).json({ error: "OPENAI_BASE_URL doit être une URL valide." });
-  }
-  if (baseUrl.protocol !== "https:" && baseUrl.hostname !== "localhost") {
-    return res.status(503).json({ error: "OPENAI_BASE_URL doit utiliser HTTPS." });
-  }
-  try {
-    const response = await fetch(`${baseUrl.toString().replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      body: JSON.stringify({ model: openAIModel, messages }),
-      signal: AbortSignal.timeout(30000)
-    });
-    if (!response.ok) {
-      console.error("OpenAI-compatible API returned status:", response.status);
-      return res.status(502).json({ error: "Le fournisseur IA a refusé la requête. Vérifie sa configuration." });
-    }
-    const result = await response.json();
-    const reply = result.choices?.[0]?.message?.content;
-    if (typeof reply !== "string" || !reply.trim()) {
-      return res.status(502).json({ error: "Le fournisseur IA n’a pas renvoyé de réponse exploitable." });
-    }
-    return res.json({ modelUsed: openAIModel, reply: reply.trim() });
-  } catch (error) {
-    console.error("OpenAI-compatible API request failed:", error);
-    return res.status(502).json({ error: "Le fournisseur IA est injoignable. Réessaie plus tard." });
-  }
-});
-
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`Student World AI backend running on port ${PORT}`);
   const cleanupTimer = setInterval(() => { void cleanupExpiredChatAttachments(); }, 60 * 60 * 1000);
   cleanupTimer.unref();

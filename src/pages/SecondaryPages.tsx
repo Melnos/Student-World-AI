@@ -10,7 +10,7 @@ import type {
   StudyGroup,
   VerifiedOpportunity,
 } from "../types";
-import { Sym } from "../ui";
+import { Sym, safeHttpUrl } from "../ui";
 
 type UpdateData = (update: (current: AppData) => AppData) => void;
 type Notify = (message: string) => void;
@@ -71,7 +71,7 @@ export function OpportunityDetailPage({
       <p className="offer-organizer">{opportunity.organizer}</p>
       <div className="offer-facts"><div><small>Date limite</small><strong>{dateLabel(opportunity.deadline)}</strong></div><div><small>Organisateur</small><strong>{opportunity.organizer}</strong></div><div><small>Ajoutée au répertoire</small><strong>{dateLabel(opportunity.verifiedAt)}</strong></div></div>
       {opportunity.notes && <div className="offer-description"><h3>Conditions et remarques</h3><p>{opportunity.notes}</p></div>}
-      <div className="offer-actions"><a className="button button-secondary" href={opportunity.officialUrl} target="_blank" rel="noreferrer">Consulter la source officielle ↗</a><button className="button button-primary" type="button" onClick={() => onApply(opportunity)}>Suivre cette candidature</button></div>
+      <div className="offer-actions">{safeHttpUrl(opportunity.officialUrl) && <a className="button button-secondary" href={safeHttpUrl(opportunity.officialUrl)} target="_blank" rel="noreferrer">Consulter la source officielle ↗</a>}<button className="button button-primary" type="button" onClick={() => onApply(opportunity)}>Suivre cette candidature</button></div>
     </article>
   </>;
 }
@@ -285,7 +285,7 @@ export function AdministrationPage({ data, updateData, notify }: { data: AppData
     <Heading title="Administration" description="Vérifie les propositions et garde le répertoire fiable." />
     <Notice kind="warning">Interface de démonstration locale : elle ne protège pas les rôles. N’y traite pas de données réelles tant que l’authentification administrateur n’est pas configurée.</Notice>
     <section className="card"><div className="section-title-row"><div><p className="eyebrow">Modération</p><h2>Offres à vérifier</h2></div><span className="count-chip">{data.opportunityProposals.length} en attente</span></div>
-      {data.opportunityProposals.length ? <div className="record-list">{data.opportunityProposals.map((item) => <article className="record-card" key={item.id}><div className="record-details"><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {dateLabel(item.deadline)} · <a href={item.officialUrl} target="_blank" rel="noreferrer">Ouvrir la source ↗</a></small>{item.notes && <small>{item.notes}</small>}</div><button className="button button-secondary" type="button" onClick={() => verifyProposal(item.id)}>Marquer comme vérifiée</button></article>)}</div> : <Empty icon="verified" title="Aucune proposition à modérer" text="Les offres proposées par les étudiants apparaîtront ici. Vérifie toujours leur source avant publication." />}
+      {data.opportunityProposals.length ? <div className="record-list">{data.opportunityProposals.map((item) => <article className="record-card" key={item.id}><div className="record-details"><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {dateLabel(item.deadline)}{safeHttpUrl(item.officialUrl) && <> · <a href={safeHttpUrl(item.officialUrl)} target="_blank" rel="noreferrer">Ouvrir la source ↗</a></>}</small>{item.notes && <small>{item.notes}</small>}</div><button className="button button-secondary" type="button" onClick={() => verifyProposal(item.id)}>Marquer comme vérifiée</button></article>)}</div> : <Empty icon="verified" title="Aucune proposition à modérer" text="Les offres proposées par les étudiants apparaîtront ici. Vérifie toujours leur source avant publication." />}
     </section>
   </>;
 }
