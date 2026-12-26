@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ensureDirectThread, prefsOf, statsFor, totalPoints } from "./accounts";
 import type { Account, Shared } from "./accounts";
 import type { PageId } from "./types";
-import { Avatar, Btn, Modal, Sym } from "./ui";
+import { Avatar, Btn, Modal, Sym, safeHttpUrl } from "./ui";
 import { FAMILIES } from "./families";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -20,9 +20,16 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
   const self = person.id === me.id;
   const points = person.role === "student" ? totalPoints(statsFor(shared, person)) : null;
   function write() {
-    let id = "";
-    update((s) => { const r = ensureDirectThread(s, me.id, person.id); id = r.threadId; return r.shared; });
-    window.setTimeout(() => { onClose(); onNavigate("messages", id); }, 0);
+    const r = ensureDirectThread(shared, me.id, person.id);
+    const created = r.shared !== shared ? r.shared.threads[0] : undefined;
+    if (created) {
+      update((s) => {
+        const exists = s.threads.some((t) => t.kind === "direct" && t.memberIds.length === 2 && t.memberIds.includes(me.id) && t.memberIds.includes(person.id));
+        return exists ? s : { ...s, threads: [created, ...s.threads] };
+      });
+    }
+    onClose();
+    onNavigate("messages", r.threadId);
   }
   return (
     <Modal title={tr("profile")} onClose={onClose}>
@@ -31,14 +38,14 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
         <h3>{person.name}</h3><p className="muted">{roleLabel(person, language)}</p>
         <dl className="detail-list">
           {person.student && <><dt>{tr("peopleField")}</dt><dd>{fieldLabel(person.student.field)}{person.student.specialty ? ` · ${person.student.specialty}` : ""}</dd><dt>{tr("peopleInstitution")}</dt><dd>{person.student.university}</dd></>}
-          {person.org && <><dt>{tr("organization")}</dt><dd>{person.org.type} · {person.org.country}</dd><dt>{tr("peopleWebsite")}</dt><dd>{person.org.website}</dd></>}
+          {person.org && <><dt>{tr("organization")}</dt><dd>{person.org.type} · {person.org.country}</dd><dt>{tr("peopleWebsite")}</dt><dd>{safeHttpUrl(person.org.website) ? <a href={safeHttpUrl(person.org.website)} target="_blank" rel="noreferrer">{person.org.website} ↗</a> : (person.org.website || "—")}</dd></>}
           {points !== null && <><dt>{tr("peoplePoints")}</dt><dd>{points}</dd></>}
           {(prefs.showEmail || self) && <><dt>{tr("peopleEmail")}</dt><dd>{person.email}</dd></>}
           {(prefs.showPhone || self) && person.phone && <><dt>{tr("peoplePhone")}</dt><dd>{person.phone}</dd></>}
           {person.bio && <><dt>{tr("peopleAbout")}</dt><dd>{person.bio}</dd></>}
         </dl>
         {!self && <Btn onClick={write}>{tr("peopleWrite")}</Btn>}
-        {self && <Btn kind="secondary" onClick={() => { onClose(); onNavigate("parametres"); }}>{tr("peopleEditProfile")}</Btn>}
+        {self && <Btn kind="secondary" onClick={() => { onClose(); onNavigate(me.role === "organization" ? "organisation-profil" : me.role === "student" ? "parametres" : "admin-parametres"); }}>{tr("peopleEditProfile")}</Btn>}
       </div>
     </Modal>
   );

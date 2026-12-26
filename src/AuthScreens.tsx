@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { addLog, type Role, type Shared, homePage, loadShared } from "./accounts";
+import { addLog, passwordProblem, type Role, type Shared, homePage, loadShared } from "./accounts";
 import { FAMILIES, SPECIALTIES, countryNames } from "./families";
 import type { PageId } from "./types";
 import { SocialButtons } from "./social";
@@ -19,6 +19,7 @@ import { firebaseAuth } from "./firebase";
 import { migrateAppData } from "./storage";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
+import { toUserErrorMessage } from "./userErrors";
 
 export type AuthView = "connexion" | "inscription" | "mot-de-passe-oublie" | "reinitialisation" | "verification-email";
 export type AuthCtx = { email: string; verifyCode?: string | undefined; resetCode?: string | undefined; info?: string | undefined };
@@ -84,11 +85,11 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
         loaded = await loadShared();
         account = loaded.accounts.find((item) => item.id === user.uid);
       }
-      if (!account) throw new Error("Le profil de ce compte n’a pas été trouvé. Vérifie le déploiement des fonctions Firebase.");
+      if (!account) throw new Error(tr("authProfileMissing"));
       const token = await user.getIdTokenResult(true);
       const roleClaim = token.claims.role;
       if (roleClaim !== "student" && roleClaim !== "organization" && roleClaim !== "admin" && roleClaim !== "superadmin") {
-        throw new Error("Le rôle sécurisé de ce compte n’est pas défini. Contacte le super administrateur.");
+        throw new Error(tr("authLoginFailed"));
       }
       const role: Role = roleClaim;
       const signedIn = { ...account, id: user.uid, email: user.email ?? account.email, emailVerified: true,
@@ -103,17 +104,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(signedIn.role));
     } catch (error) {
-      let message = tr("authLoginFailed");
-      if (error instanceof Error) {
-        if (error.message.includes("auth/invalid-credential") || error.message.includes("auth/wrong-password") || error.message.includes("auth/user-not-found")) {
-          message = tr("authInvalidCredentials");
-        } else if (error.message.includes("auth/too-many-requests")) {
-          message = tr("authTooManyRequests");
-        } else {
-          message = error.message;
-        }
-      }
-      setError(message);
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -123,6 +114,8 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
     e.preventDefault(); setError("");
     const f = new FormData(e.currentTarget);
     const password = String(f.get("password") ?? "");
+    const problem = passwordProblem(password);
+    if (problem) { setError(problem); return; }
     if (password !== String(f.get("confirm") ?? "")) { setError(tr("authPasswordMismatch")); return; }
     const field = familyValue(get(f, "field"));
     if (signupType === "student" && !field) {
@@ -149,7 +142,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setCtx({ email, ...(migrationInfo ? { info: migrationInfo } : {}) });
       onNavigate("verification-email");
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authSignupFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -164,6 +157,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       const existing = shared.accounts.find((account) => account.id === user.uid || account.email === user.email);
       if (!existing) throw new Error(tr("authProfileMissing"));
       await provisionAccount(existing.role === "organization" ? "organization" : "student", {});
+      await user.getIdTokenResult(true);
       const loaded = await loadShared();
       const account = loaded.accounts.find((item) => item.id === user.uid);
       if (!account) throw new Error(tr("authProfileMissingAfterVerify"));
@@ -173,7 +167,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setCtx({ email: "" });
       onNavigate(homePage(account.role));
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authVerificationFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -187,7 +181,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       await sendVerificationEmail(user);
       setCtx({ ...ctx, info: tr("authVerificationResent") });
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authResendFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     }
   }
 
@@ -198,7 +192,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       await requestPasswordReset(email);
       setCtx({ email, info: tr("authResetEmailSent") });
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authResetSendFailed"));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -209,6 +203,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       setSocial(tr("authProviderNotConfigured").replace("{provider}", provider));
       return;
     }
+    setError("");
     setSocial("");
     setBusy(true);
     try {
@@ -220,7 +215,8 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
         return;
       }
       const name = user.displayName || user.email.split("@")[0] || "Étudiant";
-      await provisionAccount(signupType, { name, ...(signupType === "organization" ? { organization: name } : {}) });
+      const effectiveRole = view === "inscription" ? signupType : "student";
+      await provisionAccount(effectiveRole, { name, ...(effectiveRole === "organization" ? { organization: name } : {}) });
       const loaded = await loadShared();
       const account = loaded.accounts.find((item) => item.id === user.uid);
       if (!account) throw new Error(tr("authProfileProvisionFailed"));
@@ -229,7 +225,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
       notifyAuthProfileReady();
       onNavigate(homePage(account.role));
     } catch (error) {
-      setError(error instanceof Error ? error.message : tr("authProviderLoginFailed").replace("{provider}", provider));
+      setError(toUserErrorMessage(error, language, "auth"));
     } finally {
       setBusy(false);
     }
@@ -295,7 +291,10 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
                 </Field>
                 <Field label={tr("authSpecialtyOptional")}>
                   <input name="specialty" list="specialties" maxLength={120} />
-                  <datalist id="specialties">{(SPECIALTIES[family] ?? []).map((specialty) => <option key={specialty} value={tr(`authSpecialtyOption${SPECIALTY_OPTIONS.indexOf(specialty)}`)} />)}</datalist>
+                  <datalist id="specialties">{(SPECIALTIES[family] ?? []).map((specialty) => {
+                    const idx = SPECIALTY_OPTIONS.indexOf(specialty);
+                    return <option key={specialty} value={idx >= 0 ? tr(`authSpecialtyOption${idx}`) : specialty} />;
+                  })}</datalist>
                 </Field>
               </>) : (<>
                 <Field label={tr("authOrganizationName")}><input name="name" required maxLength={120} /></Field>
@@ -333,6 +332,7 @@ export default function AuthScreen({ view, signupType, shared, setShared, ctx, s
             <p className="muted">{tr("authEnterAccountEmail")}</p>
             <form className="form-stack" onSubmit={onForgot}>
               <Field label={tr("authEmail")}><input name="email" type="email" required /></Field>
+              {err}
               <Btn type="submit" disabled={busy}>{busy ? tr("authSending") : tr("authSendLink")}</Btn>
             </form>
             {ctx.info && <Notice>{ctx.info}</Notice>}

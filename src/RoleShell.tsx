@@ -3,7 +3,7 @@ import { prefsOf, unreadCount } from "./accounts";
 import type { Account, Shared } from "./accounts";
 import PeopleSearch from "./People";
 import type { PageId } from "./types";
-import { Avatar, Badge, Sym } from "./ui";
+import { Avatar, Badge, SiteLogo, Sym } from "./ui";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
 
@@ -11,7 +11,7 @@ type Group = { title: string; items: { id: PageId; label: string; icon: string }
 
 const ORG_NAV: Group[] = [
   { title: "organization", items: [{ id: "espace-organisation", label: "dashboard", icon: "dashboard" }, { id: "organisation-profil", label: "profile", icon: "business" }] },
-  { title: "Recrutement", items: [
+  { title: "recruitment", items: [
     { id: "organisation-publier", label: "publishOpportunity", icon: "campaign" },
     { id: "organisation-offres", label: "offerManagement", icon: "work_outline" },
     { id: "candidatures-recues", label: "receivedApplications", icon: "move_to_inbox" },
@@ -64,9 +64,9 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
   const caption = t(org ? "organizationSpace" : account.role === "superadmin" ? "superAdministration" : "admin", language);
   const pageTitle = rolePageTitleKeys[page] ? t(rolePageTitleKeys[page] as string, language) : title;
   return (
-    <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""}`}>
+    <div className={`app-shell role-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
       <aside className="sidebar">
-        <a className="brand" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}><span className="brand-mark"><Sym>auto_awesome</Sym></span><span>Student World AI</span></a>
+        <a className="brand" href="#/accueil" onClick={(e) => { e.preventDefault(); onNavigate("accueil"); }}><span className="brand-mark"><SiteLogo size={32} /></span><span>Student World AI</span></a>
         <div className="sidebar-caption">{caption}</div>
         <nav className="main-nav" aria-label={t("primaryNavigation", language)}>
           {groups.map((g) => (
@@ -89,12 +89,13 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
       </aside>
       <div className="app-main">
         <header className="app-topbar">
-          <div className="mobile-brand"><span className="brand-mark"><Sym>auto_awesome</Sym></span><strong>Student World AI</strong></div>
+          <div className="mobile-brand"><span className="brand-mark"><SiteLogo size={28} /></span><strong>Student World AI</strong></div>
           <span className="topbar-context">{pageTitle}</span>
           <PeopleSearch me={account} shared={shared} update={update} onNavigate={onNavigate} />
           <div className="topbar-user">
-            {org && account.org && <Badge tone={account.org.verification === "Vérifiée" ? "ok" : account.org.verification === "Refusée" ? "bad" : "warn"}>{account.org.verification}</Badge>}
             <span>{account.name}</span>
+            {org && account.org && <Badge tone={account.org.verification === "Vérifiée" ? "ok" : account.org.verification === "Refusée" ? "bad" : "warn"}>{account.org.verification}</Badge>}
+            <Avatar name={account.name} photo={account.photo} size={32} />
           </div>
           <button className="icon-button topbar-logout" type="button" aria-label={t("logout", language)} title={t("logout", language)} onClick={onLogout}><Sym>logout</Sym></button>
         </header>

@@ -4,28 +4,44 @@ type BackendError = { error?: string };
 
 export async function backendRequest<T>(path: string, body?: unknown): Promise<T> {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "");
-  if (!baseUrl) throw new Error("Le backend Render n’est pas configuré (VITE_API_BASE_URL).");
+  if (!baseUrl) {
+    throw new Error("Ce service est momentanément indisponible. Veuillez actualiser la page ou réessayer plus tard.");
+  }
   const user = firebaseAuth?.currentUser;
-  if (!user) throw new Error("Connecte-toi pour continuer.");
+  if (!user) {
+    throw new Error("Votre session a expiré. Veuillez vous reconnecter pour continuer.");
+  }
 
   const isMultipart = body instanceof FormData;
-  const response = await fetch(`${baseUrl}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${await user.getIdToken()}`,
+        ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
+    });
+  } catch {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("Vous êtes hors ligne. Vérifiez votre connexion Internet puis réessayez.");
+    }
+    throw new Error("Impossible de joindre le serveur pour le moment. Vérifiez votre connexion, actualisez la page ou réessayez.");
+  }
+
   const text = await response.text();
   let result: T | BackendError;
   try {
-    result = text ? JSON.parse(text) as T | BackendError : {};
+    result = text ? (JSON.parse(text) as T | BackendError) : {};
   } catch {
-    throw new Error(`Le backend a renvoyé une réponse invalide (HTTP ${response.status}).`);
+    throw new Error("Un problème est survenu. Veuillez actualiser la page ou vous reconnecter si cela persiste.");
   }
   if (!response.ok) {
-    throw new Error((result as BackendError).error || `La requête a échoué (HTTP ${response.status}).`);
+    if (response.status === 401 || response.status === 403) {
+      throw new Error((result as BackendError).error || "Votre session a expiré ou l’accès est refusé. Veuillez vous reconnecter.");
+    }
+    throw new Error((result as BackendError).error || "Un problème est survenu. Veuillez actualiser la page ou réessayer.");
   }
   return result as T;
 }

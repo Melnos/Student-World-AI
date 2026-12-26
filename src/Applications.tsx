@@ -14,6 +14,7 @@ const daysLeft = (deadline: string) => (deadline ? Math.ceil((new Date(`${deadli
 
 export default function ApplicationsBoard({ data, updateData, notify }: { data: AppData; updateData: UpdateData; notify: (m: string) => void }) {
   const [adding, setAdding] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState("");
   const [filter, setFilter] = useState<"Toutes" | ApplicationStatus>("Toutes");
   const list = data.applications.filter((a) => filter === "Toutes" || a.status === filter);
   const count = (s: ApplicationStatus) => data.applications.filter((a) => a.status === s).length;
@@ -48,7 +49,11 @@ export default function ApplicationsBoard({ data, updateData, notify }: { data: 
             <label className="field"><span>Notes et prochaines actions</span><textarea defaultValue={a.notes} rows={3} maxLength={800} onBlur={(e) => { if (e.target.value !== a.notes) setNotes(a.id, e.target.value); }} /></label>
             <div className="record-actions">
               <Btn kind={refused ? "primary" : "quiet"} onClick={() => setStatus(a.id, refused ? "À préparer" : "Refusée")}>{refused ? "Rouvrir" : "Marquer refusée"}</Btn>
-              <Btn kind="quiet" onClick={() => { if (window.confirm("Retirer cette candidature du suivi ?")) updateData((c) => ({ ...c, applications: c.applications.filter((x) => x.id !== a.id) })); }}>Retirer</Btn>
+              {confirmRemoveId === a.id ? (
+                <><Btn kind="danger" onClick={() => { updateData((c) => ({ ...c, applications: c.applications.filter((x) => x.id !== a.id) })); setConfirmRemoveId(""); notify("Candidature retirée."); }}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmRemoveId("")}>Annuler</Btn></>
+              ) : (
+                <Btn kind="quiet" onClick={() => setConfirmRemoveId(a.id)}>Retirer</Btn>
+              )}
             </div>
           </div>
         </article>);

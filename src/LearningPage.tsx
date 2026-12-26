@@ -1,227 +1,452 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppData, PageId } from "./types";
 import { Btn, Sym } from "./ui";
+import {
+  applyLessonCompletion,
+  buildExercises,
+  consumeHeart,
+  findLang,
+  findLessonById,
+  loadLangState,
+  normalizeAnswer,
+  saveLangState,
+  type Exercise,
+  type LangState,
+} from "./languageCurriculum";
 import { askAssistant } from "./assistant";
 
-type Lesson = {
-  id: number;
-  title: string;
-  content: string;
-  exercise: {
-    question: string;
-  };
-  vocab: { target: string; ref: string }[];
-};
-
-export default function LearningPage({ 
-  data, 
-  updateData, 
-  navigate 
-}: { 
-  data: AppData; 
+export default function LearningPage({
+  ownerId,
+  lessonId,
+  audioRate = 0.95,
+  data,
+  updateData,
+  navigate,
+}: {
+  ownerId?: string;
+  lessonId?: string;
+  audioRate?: number;
+  data: AppData;
   updateData: (update: (current: AppData) => AppData) => void;
-  navigate: (page: PageId) => void 
+  navigate: (page: PageId, contextId?: string) => void;
 }) {
-  const { targetLanguage, referenceLanguage } = data.languageLearning;
-  const [userAnswer, setUserAnswer] = useState("");
-  const [feedback, setFeedback] = useState<{ text: string; isCorrect: boolean | null }>({ text: "", isCorrect: null });
-  const [isChecking, setIsChecking] = useState(false);
-  const [lesson, setLesson] = useState<Lesson | null>(null);
-  const [isLoadingLesson, setIsLoadingLesson] = useState(false);
+  const uid = ownerId ?? "anon";
+  const [langState, setLangState] = useState<LangState>(() => loadLangState(uid));
 
-  const languages: Record<string, string> = {
-    en: "Anglais",
-    ja: "Japonais",
-    it: "Italien",
-    de: "Allemand",
-    es: "Espagnol",
-    fr: "Français",
-    zh: "Chinois",
-    ar: "Arabe",
-  };
+  const resolved = useMemo(() => {
+    const id = lessonId || langState.activeLessonId;
+    const found = id ? findLessonById(id) : null;
+    if (found) return found;
+    const lang = findLang(data.languageLearning.targetLanguage || langState.selectedLang);
+    return { lang, lesson: lang.lessons[0]!, index: 0 };
+  }, [lessonId, langState.activeLessonId, langState.selectedLang, data.languageLearning.targetLanguage]);
 
-  const generateLesson = async () => {
-    if (!targetLanguage) return;
-    setIsLoadingLesson(true);
-    setFeedback({ text: "", isCorrect: null });
-    setUserAnswer("");
-    try {
-      const prompt = `Tu es un tuteur de langue intelligent connecté à Google. 
-      Génère une leçon de langue interactive en utilisant des exemples authentiques que l'on pourrait trouver sur le web (actualités, réseaux sociaux, culture).
-      
-      Langue à apprendre : ${languages[targetLanguage] || targetLanguage}
-      Langue de référence : ${languages[referenceLanguage] || referenceLanguage}
-      Niveau : Débutant/Intermédiaire
-      
-      Format JSON attendu (SANS TEXTE AUTOUR) :
-      {
-        "title": "Titre de la leçon (ex: Les expressions courantes à Tokyo)",
-        "content": "Une petite anecdote ou un fait culturel trouvé via Google sur cette langue.",
-        "vocab": [{"target": "mot original", "ref": "traduction"}],
-        "exercise": {"question": "Une question de traduction basée sur un contexte réel"}
-      }`;
+  const { lang, lesson, index: lessonIndex } = resolved;
+  const exercises = useMemo(() => buildExercises(lang, lesson), [lang, lesson]);
 
-      const result = await askAssistant([{ role: "user", content: prompt }]);
-      const jsonStr = result.reply.substring(result.reply.indexOf("{"), result.reply.lastIndexOf("}") + 1);
-      const generated = JSON.parse(jsonStr);
-      setLesson({ ...generated, id: Date.now() });
-    } catch (error) {
-      console.error("Erreur génération leçon:", error);
-      setLesson({
-        id: 1,
-        title: "Salutations",
-        content: "Apprends les bases.",
-        vocab: [{ target: "Hello", ref: "Bonjour" }],
-        exercise: { question: "Comment dit-on Bonjour ?" }
-      });
-    } finally {
-      setIsLoadingLesson(false);
-    }
-  };
+  const [step, setStep] = useState<"intro" | "play" | "done">("intro");
+  const [exIndex, setExIndex] = useState(0);
+  const [selectedChoice, setSelectedChoice] = useState("");
+  const [builtTokens, setBuiltTokens] = useState<number[]>([]);
+  const [typed, setTyped] = useState("");
+  const [matchLeft, setMatchLeft] = useState<string | null>(null);
+  const [matchedKeys, setMatchedKeys] = useState<string[]>([]);
+  const [matchError, setMatchError] = useState(false);
+  const [status, setStatus] = useState<"idle" | "correct" | "wrong">("idle");
+  const [feedbackMsg, setFeedbackMsg] = useState("");
+  const [correctCount, setCorrectCount] = useState(0);
+  const [earnedXp, setEarnedXp] = useState(0);
+  const [aiNote, setAiNote] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const current: Exercise | undefined = exercises[exIndex];
 
   useEffect(() => {
-    generateLesson();
-  }, [targetLanguage]);
+    setStep("intro");
+    setExIndex(0);
+    setSelectedChoice("");
+    setBuiltTokens([]);
+    setTyped("");
+    setMatchLeft(null);
+    setMatchedKeys([]);
+    setMatchError(false);
+    setStatus("idle");
+    setFeedbackMsg("");
+    setCorrectCount(0);
+    setEarnedXp(0);
+    setAiNote("");
+  }, [lesson.id]);
 
-  if (!targetLanguage) {
-    return (
-      <div className="learning-page">
-        <div className="card">
-          <h2>Aucune langue sélectionnée</h2>
-          <p>Retourne au hub pour choisir une langue à apprendre.</p>
-          <Btn onClick={() => navigate("apprentissage-langues")}>Retour au Hub</Btn>
-        </div>
-      </div>
-    );
-  }
-
-  const speak = (text: string) => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = targetLanguage === "en" ? "en-US" : targetLanguage === "fr" ? "fr-FR" : targetLanguage;
-    window.speechSynthesis.speak(utterance);
+  const persist = (fn: (s: LangState) => LangState) => {
+    setLangState((curr) => {
+      const next = fn(curr);
+      saveLangState(uid, next);
+      return next;
+    });
   };
 
-  const checkWithAI = async () => {
-    if (!userAnswer.trim() || !lesson) return;
-    setIsChecking(true);
-    setFeedback({ text: "L'IA analyse ta réponse...", isCorrect: null });
+  const speak = (text: string, slow = false) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang.speechLang;
+    u.rate = slow ? 0.65 : audioRate;
+    window.speechSynthesis.speak(u);
+  };
 
-    try {
-      const prompt = `Tu es un tuteur de langue expert. L'élève apprend le ${languages[targetLanguage] || targetLanguage} avec le ${languages[referenceLanguage] || referenceLanguage} comme référence.
-      Question : "${lesson.exercise.question}"
-      Réponse de l'élève : "${userAnswer}"
-      
-      Analyse la réponse. Si elle est correcte, félicite-le brièvement. 
-      Si elle est incorrecte ou contient des erreurs mineures, explique l'erreur de manière pédagogique et donne la correction.
-      Réponds en ${languages[referenceLanguage] || referenceLanguage}.
-      Format de réponse : Commence par "CORRECT" ou "INCORRECT" suivi de ton explication.`;
+  const shuffledRight = useMemo(() => {
+    if (!current || current.kind !== "match") return [];
+    const list = current.pairs.map((p) => p.translation);
+    return [...list.slice(1), list[0]!];
+  }, [current]);
 
-      const result = await askAssistant([{ role: "user", content: prompt }]);
-      const isCorrect = result.reply.toUpperCase().startsWith("CORRECT");
-      setFeedback({ 
-        text: result.reply.replace(/^(CORRECT|INCORRECT)\s*:?\s*/i, ""), 
-        isCorrect 
-      });
-    } catch (error) {
-      setFeedback({ text: "Désolé, je n'ai pas pu contacter l'IA. Réessaie plus tard.", isCorrect: null });
-    } finally {
-      setIsChecking(false);
+  const canCheck = (() => {
+    if (!current) return false;
+    if (current.kind === "mcq" || current.kind === "listen") return Boolean(selectedChoice);
+    if (current.kind === "build") return builtTokens.length > 0;
+    if (current.kind === "type") return typed.trim().length > 0;
+    if (current.kind === "match") return matchedKeys.length === current.pairs.length;
+    return false;
+  })();
+
+  const handleCheck = () => {
+    if (!current || status !== "idle") return;
+    let isRight = false;
+    if (current.kind === "mcq" || current.kind === "listen") {
+      isRight = selectedChoice === current.answer;
+    } else if (current.kind === "build") {
+      const built = builtTokens.map((idx) => current.tokens[idx]).join(" ");
+      isRight = normalizeAnswer(built) === normalizeAnswer(current.answer);
+    } else if (current.kind === "type") {
+      isRight = normalizeAnswer(typed) === normalizeAnswer(current.answer);
+    } else if (current.kind === "match") {
+      isRight = matchedKeys.length === current.pairs.length;
+    }
+
+    if (isRight) {
+      setStatus("correct");
+      setCorrectCount((c) => c + 1);
+      setFeedbackMsg(current.explain);
+    } else {
+      setStatus("wrong");
+      setFeedbackMsg(current.explain);
+      persist(consumeHeart);
     }
   };
 
-  const completeLesson = () => {
-    updateData(prev => {
-      const existing = prev.languageLearning.progress.find(p => p.languageCode === targetLanguage);
-      const newProgress = existing 
-        ? prev.languageLearning.progress.map(p => p.languageCode === targetLanguage ? { ...p, lessonsCompleted: Math.min(p.lessonsCompleted + 1, p.totalLessons) } : p)
-        : [...prev.languageLearning.progress, { languageCode: targetLanguage, level: "Débutant", lessonsCompleted: 1, totalLessons: 10, lastPracticed: new Date().toISOString() }];
-      
-      return {
-        ...prev,
-        languageLearning: {
-          ...prev.languageLearning,
-          progress: newProgress
-        }
-      };
+  const handleNext = () => {
+    if (exIndex + 1 < exercises.length) {
+      setExIndex((i) => i + 1);
+      setSelectedChoice("");
+      setBuiltTokens([]);
+      setTyped("");
+      setMatchLeft(null);
+      setMatchedKeys([]);
+      setMatchError(false);
+      setStatus("idle");
+      setFeedbackMsg("");
+      return;
+    }
+    const accuracyBonus = correctCount === exercises.length ? 10 : 0;
+    const totalXp = lesson.xp + accuracyBonus;
+    setEarnedXp(totalXp);
+    persist((s) => applyLessonCompletion(s, lesson.id, totalXp));
+    updateData((prev) => {
+      const now = new Date().toISOString();
+      const exists = prev.languageLearning.progress.find((p) => p.languageCode === lang.code);
+      const nextProgress = exists
+        ? prev.languageLearning.progress.map((p) =>
+            p.languageCode === lang.code
+              ? { ...p, lessonsCompleted: Math.min(lang.lessons.length, p.lessonsCompleted + 1), totalLessons: lang.lessons.length, lastPracticed: now }
+              : p,
+          )
+        : [...prev.languageLearning.progress, { languageCode: lang.code, level: "Actif", lessonsCompleted: 1, totalLessons: lang.lessons.length, lastPracticed: now }];
+      return { ...prev, languageLearning: { ...prev.languageLearning, progress: nextProgress } };
     });
-    navigate("apprentissage-langues");
+    setStep("done");
   };
 
-  const currentTarget = targetLanguage as string;
-  const currentReference = referenceLanguage;
+  const handleMatchRight = (translation: string) => {
+    if (!current || current.kind !== "match" || !matchLeft) return;
+    const pair = current.pairs.find((p) => p.target === matchLeft);
+    if (pair && pair.translation === translation) {
+      setMatchedKeys((m) => (m.includes(matchLeft) ? m : [...m, matchLeft]));
+      setMatchLeft(null);
+      setMatchError(false);
+    } else {
+      setMatchError(true);
+      setTimeout(() => setMatchError(false), 500);
+    }
+  };
+
+  const askBonusExplanation = async () => {
+    setAiLoading(true);
+    setAiNote("");
+    try {
+      const res = await askAssistant([
+        { role: "user", content: `Donne une explication très courte (3 lignes max) et 1 exemple naturel pour cette leçon de ${lang.name} : "${lesson.title}" avec les mots ${lesson.vocab.map((v) => v.target).join(", ")}.` },
+      ]);
+      setAiNote(res.reply);
+    } catch {
+      setAiNote("Le tuteur IA n’est pas connecté pour l’instant. Tu peux continuer l’ensemble des leçons interactives hors ligne !");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const progressPct =
+    step === "intro" ? 6 : step === "done" ? 100 : Math.round(((exIndex + (status !== "idle" ? 1 : 0)) / Math.max(1, exercises.length)) * 100);
+
+  const nextLesson = lang.lessons[lessonIndex + 1];
 
   return (
-    <div className="learning-page">
-      <div className="page-heading">
-        <button className="text-button" onClick={() => navigate("apprentissage-langues")}>
-          <Sym>arrow_back</Sym> Retour au Hub
+    <div className="duo-lesson">
+      <header className="duo-lesson-top">
+        <button type="button" className="icon-button" aria-label="Quitter la leçon" onClick={() => navigate("apprentissage-langues")}>
+          <Sym>close</Sym>
         </button>
-        <h1>Apprendre le {languages[currentTarget] || currentTarget}</h1>
-        <p className="page-description">Langue de référence : {languages[currentReference] || currentReference}</p>
-      </div>
-
-      {isLoadingLesson ? (
-        <div className="lesson-card loading-state">
-          <div className="spinner"></div>
-          <p>L'IA prépare ta leçon personnalisée...</p>
+        <div className="duo-bar duo-bar-lg" aria-label={`Progression ${progressPct}%`}>
+          <i style={{ width: `${progressPct}%` }} />
         </div>
-      ) : lesson ? (
-        <div className="lesson-card">
-          <div className="lesson-header">
-            <p className="eyebrow">Leçon Personnalisée</p>
-            <h2>{lesson.title}</h2>
+        <span className="duo-hearts" aria-label={`${langState.hearts} vies`}>
+          <Sym>favorite</Sym> <strong className="tabular-nums">{langState.hearts}</strong>
+        </span>
+      </header>
+
+      {step === "intro" && (
+        <section className="card duo-stage">
+          <p className="eyebrow">{lang.flag} {lesson.unitTitle}</p>
+          <h1>{lesson.title}</h1>
+          <p className="duo-tip">{lesson.tip}</p>
+
+          <div className="duo-vocab-list">
+            {lesson.vocab.map((v) => (
+              <button key={v.target} type="button" className="duo-vocab-card" onClick={() => speak(v.target)}>
+                <div>
+                  <strong>{v.target}</strong>
+                  {v.phonetic && <span className="duo-phonetic">{v.phonetic}</span>}
+                  <small>{v.translation}</small>
+                </div>
+                <span className="duo-speak-icon" aria-hidden="true"><Sym>volume_up</Sym></span>
+              </button>
+            ))}
           </div>
-          
-          <div className="lesson-content">
-            <p>{lesson.content}</p>
-            
-            <div className="vocabulary-grid">
-              {lesson.vocab.map((v, i) => (
-                <div key={i} className="vocabulary-item">
-                  <div className="vocab-row">
-                    <strong>{v.target}</strong>
-                    <button className="icon-button small" onClick={() => speak(v.target)}>
-                      <Sym>volume_up</Sym>
-                    </button>
+
+          {lesson.dialogue.length > 0 && (
+            <div className="duo-dialogue">
+              <p className="eyebrow">Mini-dialogue</p>
+              {lesson.dialogue.map((d, i) => (
+                <div className="duo-dialogue-row" key={i}>
+                  <span className="duo-speaker">{d.speaker}</span>
+                  <div>
+                    <strong>{d.line}</strong>
+                    <small>{d.translation}</small>
                   </div>
-                  <span className="muted">{v.ref}</span>
+                  <button type="button" className="icon-button" aria-label="Écouter" onClick={() => speak(d.line)}>
+                    <Sym>volume_up</Sym>
+                  </button>
                 </div>
               ))}
             </div>
+          )}
 
-            <div className="exercise-section">
-              <p className="eyebrow">Exercice pratique</p>
-              <p className="exercise-question">{lesson.exercise.question}</p>
-              <textarea 
-                className="exercise-input" 
-                placeholder="Tape ta réponse ici..."
-                value={userAnswer}
-                onChange={(e) => setUserAnswer(e.target.value)}
-              />
-              
-              {feedback.text && (
-                <div className={`feedback-box ${feedback.isCorrect === true ? "correct" : feedback.isCorrect === false ? "incorrect" : "neutral"}`}>
-                  <Sym>{feedback.isCorrect === true ? "check_circle" : feedback.isCorrect === false ? "error" : "info"}</Sym>
-                  <p>{feedback.text}</p>
+          <div className="duo-stage-actions">
+            <Btn onClick={() => setStep("play")}>
+              Commencer les exercices ({exercises.length})
+            </Btn>
+            <Btn kind="secondary" onClick={() => { void askBonusExplanation(); }} disabled={aiLoading}>
+              {aiLoading ? "Chargement…" : "Explication IA (optionnel)"}
+            </Btn>
+          </div>
+          {aiNote && <div className="notice notice-info" style={{ marginTop: 12 }}><Sym>info</Sym><span>{aiNote}</span></div>}
+        </section>
+      )}
+
+      {step === "play" && current && (
+        <section className="card duo-stage">
+          {langState.hearts === 0 ? (
+            <div className="duo-empty-hearts">
+              <Sym>heart_broken</Sym>
+              <h2>Plus de vies pour l’instant</h2>
+              <p className="muted">Elles se rechargent toutes les 30 min, ou révise tes cartes pour en regagner 3 immédiatement.</p>
+              <div className="duo-stage-actions">
+                <Btn onClick={() => persist((s) => ({ ...s, hearts: 3, lastHeartLossAt: Date.now() }))}>
+                  Recharger 3 vies (révision)
+                </Btn>
+                <Btn kind="secondary" onClick={() => navigate("apprentissage-langues")}>Retour au parcours</Btn>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="eyebrow">Exercice {exIndex + 1} / {exercises.length}</p>
+              <h2 className="duo-prompt">{current.prompt}</h2>
+
+              {"speakText" in current && current.speakText && (
+                <div className="duo-audio-row">
+                  <button type="button" className="duo-audio-btn" onClick={() => speak(current.speakText!, false)}>
+                    <Sym>volume_up</Sym> Écouter
+                  </button>
+                  <button type="button" className="duo-audio-btn is-slow" onClick={() => speak(current.speakText!, true)}>
+                    <Sym>slow_motion_video</Sym> Lentement
+                  </button>
                 </div>
               )}
 
-              <div className="exercise-actions">
-                <Btn onClick={checkWithAI} disabled={isChecking || !userAnswer.trim()}>
-                  {isChecking ? "Vérification..." : "Vérifier avec l'IA"}
-                </Btn>
-                <Btn kind="secondary" onClick={generateLesson}>
-                  <Sym>refresh</Sym> Autre leçon
-                </Btn>
-              </div>
-            </div>
-          </div>
+              {(current.kind === "mcq" || current.kind === "listen") && (
+                <div className="duo-options">
+                  {current.options.map((opt, idx) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={status !== "idle"}
+                      className={`duo-option ${selectedChoice === opt ? "is-picked" : ""} ${status !== "idle" && opt === current.answer ? "is-correct" : ""} ${status === "wrong" && selectedChoice === opt && opt !== current.answer ? "is-wrong" : ""}`}
+                      onClick={() => setSelectedChoice(opt)}
+                    >
+                      <span className="duo-option-key">{idx + 1}</span>
+                      <span>{opt}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
-          <div className="lesson-actions">
-            <Btn kind="primary" onClick={completeLesson}>Terminer et valider</Btn>
+              {current.kind === "build" && (
+                <div className="duo-build">
+                  <div className="duo-build-tray" aria-label="Ta phrase">
+                    {builtTokens.length === 0 ? (
+                      <span className="muted small">Clique sur les mots ci-dessous pour former la phrase</span>
+                    ) : (
+                      builtTokens.map((tokIdx, pos) => (
+                        <button
+                          key={`${tokIdx}-${pos}`}
+                          type="button"
+                          className="duo-token is-placed"
+                          disabled={status !== "idle"}
+                          onClick={() => setBuiltTokens((list) => list.filter((_, i) => i !== pos))}
+                        >
+                          {current.tokens[tokIdx]}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div className="duo-build-bank">
+                    {current.tokens.map((word, idx) => {
+                      const used = builtTokens.includes(idx);
+                      return (
+                        <button
+                          key={`${word}-${idx}`}
+                          type="button"
+                          className={`duo-token ${used ? "is-used" : ""}`}
+                          disabled={used || status !== "idle"}
+                          onClick={() => setBuiltTokens((list) => [...list, idx])}
+                        >
+                          {word}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {current.kind === "match" && (
+                <div className={`duo-match ${matchError ? "has-error" : ""}`}>
+                  <div className="duo-match-col">
+                    {current.pairs.map((p) => {
+                      const matched = matchedKeys.includes(p.target);
+                      return (
+                        <button
+                          key={p.target}
+                          type="button"
+                          disabled={matched || status !== "idle"}
+                          className={`duo-option ${matchLeft === p.target ? "is-picked" : ""} ${matched ? "is-correct" : ""}`}
+                          onClick={() => { setMatchLeft(p.target); speak(p.target); }}
+                        >
+                          <span>{p.target}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="duo-match-col">
+                    {shuffledRight.map((tr) => {
+                      const pair = current.pairs.find((p) => p.translation === tr);
+                      const matched = pair ? matchedKeys.includes(pair.target) : false;
+                      return (
+                        <button
+                          key={tr}
+                          type="button"
+                          disabled={matched || !matchLeft || status !== "idle"}
+                          className={`duo-option ${matched ? "is-correct" : ""}`}
+                          onClick={() => handleMatchRight(tr)}
+                        >
+                          <span>{tr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {current.kind === "type" && (
+                <div className="duo-type-wrap">
+                  {current.hint && <p className="muted small">{current.hint}</p>}
+                  <input
+                    type="text"
+                    className="duo-type-input"
+                    value={typed}
+                    disabled={status !== "idle"}
+                    placeholder="Tape la traduction exacte…"
+                    onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && canCheck && status === "idle") handleCheck(); }}
+                    autoFocus
+                  />
+                </div>
+              )}
+
+              {status !== "idle" && (
+                <div className={`duo-feedback ${status === "correct" ? "is-correct" : "is-wrong"}`} role="status">
+                  <Sym>{status === "correct" ? "check_circle" : "cancel"}</Sym>
+                  <div>
+                    <strong>{status === "correct" ? "Bravo !" : "Pas tout à fait"}</strong>
+                    <p>{feedbackMsg}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="duo-stage-actions">
+                {status === "idle" ? (
+                  <Btn onClick={handleCheck} disabled={!canCheck}>Vérifier</Btn>
+                ) : (
+                  <Btn onClick={handleNext}>
+                    {exIndex + 1 < exercises.length ? "Continuer" : "Voir mon résultat"}
+                  </Btn>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {step === "done" && (
+        <section className="card duo-stage duo-done">
+          <span className="duo-done-icon"><Sym>emoji_events</Sym></span>
+          <p className="eyebrow">{lang.flag} {lesson.title}</p>
+          <h1>Leçon terminée !</h1>
+          <div className="duo-done-stats">
+            <div><strong className="tabular-nums">+{earnedXp} XP</strong><small>Gagnés</small></div>
+            <div><strong className="tabular-nums">{Math.round((correctCount / Math.max(1, exercises.length)) * 100)}%</strong><small>Précision</small></div>
+            <div><strong className="tabular-nums">{langState.streak} j</strong><small>Série</small></div>
           </div>
-        </div>
-      ) : null}
+          <div className="duo-stage-actions">
+            {nextLesson && (
+              <Btn onClick={() => navigate("lecon-langue", nextLesson.id)}>
+                Leçon suivante : {nextLesson.title}
+              </Btn>
+            )}
+            <Btn kind="secondary" onClick={() => navigate("apprentissage-langues")}>
+              Retour au parcours
+            </Btn>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

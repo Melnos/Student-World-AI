@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { postVisible } from "./Entraide";
 import { prefsOf } from "./accounts";
 import type { Account, Shared } from "./accounts";
@@ -40,24 +40,6 @@ export default function StudentNotifications({ account, shared, data, onNavigate
   const field = account.student?.field ?? "";
   const [read, setRead] = useState<string[]>(() => { try { return JSON.parse(window.localStorage.getItem(key(account.id)) ?? "[]") as string[]; } catch { return []; } });
 
-  // Request browser notification permission periodically / on mount
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        const timer = setTimeout(() => {
-          Notification.requestPermission().then((perm) => {
-            if (perm === "granted") {
-              new Notification("Student World AI", {
-                body: tr("notifPermissionGranted") || "Notifications activées avec succès !",
-              });
-            }
-          });
-        }, 2000);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [tr]);
-
   const items: Item[] = [];
   if (prefs.notifyOffers) {
     data.applications.forEach((a) => {
@@ -79,12 +61,14 @@ export default function StudentNotifications({ account, shared, data, onNavigate
   }
   items.sort((a, b) => b.at.localeCompare(a.at));
   const unread = items.filter((i) => !read.includes(i.id)).length;
+  const prevUnreadRef = useRef(unread);
 
-  // Play sound when new unread items appear
+  // Play sound only when new unread items appear
   useEffect(() => {
-    if (unread > 0) {
+    if (unread > prevUnreadRef.current) {
       playNotificationSound();
     }
+    prevUnreadRef.current = unread;
   }, [unread]);
 
   function mark(ids: string[]) {
@@ -93,31 +77,45 @@ export default function StudentNotifications({ account, shared, data, onNavigate
     try { window.localStorage.setItem(key(account.id), JSON.stringify(next)); } catch { /* ignoré */ }
   }
 
+  const [pushSupported] = useState(() => {
+    try { return typeof window !== "undefined" && "Notification" in window; } catch { return false; }
+  });
+  const [pushPermission, setPushPermission] = useState<string>(() => {
+    try { return typeof window !== "undefined" && "Notification" in window ? Notification.permission : "denied"; } catch { return "denied"; }
+  });
+
   function requestPushPermission() {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      Notification.requestPermission().then((perm) => {
-        if (perm === "granted") {
-          new Notification("Student World AI", {
-            body: language === "fr" ? "Merci ! Les notifications sont activées." : "Thank you! Notifications enabled.",
-          });
-        }
-      });
+    if (!pushSupported) return;
+    try {
+      const result = Notification.requestPermission();
+      if (result && typeof result.then === "function") {
+        void result.then((perm) => {
+          setPushPermission(perm);
+          if (perm === "granted") {
+            try {
+              new Notification("Student World AI", {
+                body: language === "fr" ? "Merci ! Les notifications sont activées." : "Thank you! Notifications enabled.",
+              });
+            } catch { /* ignoré */ }
+          }
+        }).catch(() => { /* ignoré dans les iframes restreintes */ });
+      }
+    } catch {
+      /* ignoré */
     }
   }
 
   return (<>
     <Heading eyebrow={`Student World AI · ${tr("notifications")}`} title={tr("notifications")} description={unread ? tr("notifUnreadCount").replace("{count}", String(unread)) : tr("notifUpToDate")} action={unread ? <Btn kind="secondary" onClick={() => mark(items.map((i) => i.id))}>{tr("notifMarkAllRead")}</Btn> : undefined} />
     
-    {typeof window !== "undefined" && "Notification" in window && Notification.permission !== "granted" && (
-      <section className="card" style={{ background: "var(--surface-subtle, #f8fafc)", border: "1px dashed var(--border, #cbd5e1)", marginBottom: "1.5rem" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+    {pushSupported && pushPermission === "default" && (
+      <section className="card notif-push-banner">
+        <div className="notif-push-row">
           <div>
-            <h3 style={{ margin: 0, fontSize: "1rem" }}>
-              {language === "fr" ? "🔔 Active les notifications push" : "🔔 Enable push notifications"}
-            </h3>
-            <p className="muted small" style={{ margin: "0.25rem 0 0 0" }}>
+            <h3>{language === "fr" ? "Active les notifications push" : "Enable push notifications"}</h3>
+            <p className="muted small">
               {language === "fr"
-                ? "Reçois des alertes sonores et des rappels instantanés même lorsque tu navigues sur d'autres onglets."
+                ? "Reçois des alertes sonores et des rappels instantanés même lorsque tu navigues sur d’autres onglets."
                 : "Receive sound alerts and instant reminders even when browsing other tabs."}
             </p>
           </div>

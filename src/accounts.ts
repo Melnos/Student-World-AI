@@ -12,13 +12,25 @@ export type Prefs = {
   uiLang: "en" | "fr";
   mobileNav: PageId[];
   navOrder: "frequent" | "custom";
+  textSize?: "normal" | "confort" | "grand";
+  audioRate?: number;
+  autoPlayAudio?: boolean;
+  savedLibraryIds?: string[];
+  shopTheme?: "default" | "emerald" | "sunset";
+  notifyStreak?: boolean;
 };
 export const defaultPrefs: Prefs = {
   showEmail: false, showPhone: false, profileVisible: true, sharePresence: false,
   notifyHelp: true, notifyMessages: true, notifyOffers: true, achievementToasts: true, theme: "clair", reduceMotion: false,
   uiLang: "en",
-  mobileNav: ["tableau-de-bord", "opportunites", "bibliotheque", "communaute", "messages"],
+  mobileNav: ["tableau-de-bord", "opportunites", "bibliotheque", "apprentissage-langues", "messages"],
   navOrder: "frequent",
+  textSize: "normal",
+  audioRate: 0.95,
+  autoPlayAudio: false,
+  savedLibraryIds: [],
+  shopTheme: "default",
+  notifyStreak: true,
 };
 export const prefsOf = (a: Account): Prefs => ({ ...defaultPrefs, ...(a.prefs ?? {}) });
 
@@ -75,7 +87,7 @@ export type HelpPost = {
   audience: string[]; projectId?: string | undefined; createdAt: string; helpers: { id: string; name: string; at: string }[]; closed: boolean;
 };
 export type ChatAttachment = { id: string; name: string; contentType: string; size: number; expiresAt: string; viewOnce?: boolean; viewedBy?: string[] };
-export type ChatMessage = { id: string; authorId: string; text: string; at: string; attachment?: ChatAttachment; readBy?: string[] };
+export type ChatMessage = { id: string; authorId: string; text: string; at: string; attachment?: ChatAttachment; readBy?: string[]; viewOnce?: boolean; viewedBy?: string[] };
 export type Thread = { id: string; kind: "direct" | "group"; name: string; memberIds: string[]; createdBy: string; createdAt: string; messages: ChatMessage[]; reads: Record<string, string> };
 
 export type Shared = {
@@ -172,7 +184,7 @@ export function homePage(role: Role): PageId {
   return "tableau-de-bord";
 }
 
-const STUDENT_PAGES: PageId[] = ["tableau-de-bord", "opportunites", "detail-offre", "suivi-candidatures", "calendrier", "bibliotheque", "espace-travail", "assistant-ia", "communaute", "messages", "progression", "notifications", "parametres", "apprentissage-langues"];
+const STUDENT_PAGES: PageId[] = ["tableau-de-bord", "opportunites", "detail-offre", "suivi-candidatures", "calendrier", "bibliotheque", "espace-travail", "assistant-ia", "communaute", "messages", "progression", "notifications", "parametres", "apprentissage-langues", "lecon-langue"];
 const ORG_PAGES: PageId[] = ["espace-organisation", "organisation-profil", "organisation-publier", "organisation-offres", "candidatures-recues", "organisation-statistiques", "organisation-notifications", "organisation-parametres"];
 const ADMIN_PAGES: PageId[] = ["administration", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres"];
 const SUPER_PAGES: PageId[] = ["admin-administrateurs", "admin-outils"];
@@ -203,37 +215,108 @@ export function unreadCount(shared: Shared, meId: string): number {
   return shared.threads.filter((t) => t.memberIds.includes(meId) && t.messages.some((m) => m.authorId !== meId && m.at > (t.reads[meId] ?? ""))).length;
 }
 
-// ——— Points et progrès ———
-export type Stats = { deposits: number; projects: number; projectFiles: number; posts: number; helps: number; messages: number; applications: number; profileComplete: boolean };
-export function statsFor(shared: Shared, account: Account, applications = 0): Stats {
+// ——— Points, arbre de compétences exigeant & progrès ———
+export type ExtraStats = {
+  langLessons?: number;
+  langStreak?: number;
+  langLanguages?: number;
+  langXp?: number;
+  savedBooks?: number;
+};
+
+export type Stats = {
+  deposits: number;
+  savedBooks: number;
+  projects: number;
+  projectFiles: number;
+  posts: number;
+  helps: number;
+  messages: number;
+  applications: number;
+  profileComplete: boolean;
+  langLessons: number;
+  langStreak: number;
+  langLanguages: number;
+  langXp: number;
+};
+
+export function statsFor(shared: Shared, account: Account, applications = 0, extra: ExtraStats = {}): Stats {
   const mine = shared.projects.filter((p) => p.ownerId === account.id);
+  const savedCount = extra.savedBooks ?? (account.prefs?.savedLibraryIds?.length ?? 0);
   return {
     deposits: shared.library.filter((i) => i.depositorId === account.id).length,
+    savedBooks: savedCount,
     projects: mine.length,
     projectFiles: mine.reduce((n, p) => n + p.files.length, 0),
     posts: shared.posts.filter((p) => p.authorId === account.id).length,
     helps: shared.posts.reduce((n, p) => n + p.helpers.filter((h) => h.id === account.id).length, 0),
     messages: shared.threads.reduce((n, t) => n + t.messages.filter((m) => m.authorId === account.id).length, 0),
     applications,
-    profileComplete: Boolean(account.photo && account.phone),
+    profileComplete: Boolean(account.photo && account.phone && account.bio && account.bio.trim().length >= 15),
+    langLessons: extra.langLessons ?? 0,
+    langStreak: extra.langStreak ?? 0,
+    langLanguages: extra.langLanguages ?? 0,
+    langXp: extra.langXp ?? 0,
   };
 }
+
 export function totalPoints(s: Stats): number {
-  return s.deposits * 5 + s.projects * 10 + s.projectFiles * 1 + s.posts * 3 + s.helps * 5 + Math.min(s.messages, 25) + s.applications * 3 + (s.profileComplete ? 10 : 0);
+  return (
+    s.deposits * 10 +
+    s.savedBooks * 2 +
+    s.projects * 15 +
+    s.projectFiles * 2 +
+    s.posts * 4 +
+    s.helps * 10 +
+    Math.min(s.messages, 60) +
+    s.applications * 6 +
+    (s.profileComplete ? 20 : 0) +
+    s.langXp
+  );
 }
-export type Achievement = { id: string; branch: string; title: string; text: string; icon: string; test: (s: Stats) => boolean };
+
+export type Achievement = {
+  id: string;
+  branch: string;
+  tier: 1 | 2 | 3;
+  rare?: boolean;
+  prereqId?: string;
+  title: string;
+  text: string;
+  requirement: string;
+  icon: string;
+  progress: (s: Stats) => { current: number; target: number };
+  test: (s: Stats) => boolean;
+};
+
 export const ACHIEVEMENTS: Achievement[] = [
-  { id: "first-deposit", branch: "Bibliothèque", title: "Premier dépôt", text: "Tu as déposé ton premier document dans la bibliothèque.", icon: "upload_file", test: (s) => s.deposits >= 1 },
-  { id: "deposits-5", branch: "Bibliothèque", title: "Contributeur", text: "5 documents déposés dans la bibliothèque.", icon: "auto_stories", test: (s) => s.deposits >= 5 },
-  { id: "deposits-10", branch: "Bibliothèque", title: "Bibliothécaire", text: "10 documents déposés : la communauté te dit merci.", icon: "local_library", test: (s) => s.deposits >= 10 },
-  { id: "first-project", branch: "Espace de travail", title: "Premier projet", text: "Tu as créé ton premier projet.", icon: "rocket_launch", test: (s) => s.projects >= 1 },
-  { id: "projects-5", branch: "Espace de travail", title: "Bâtisseur", text: "5 projets dans ton espace de travail.", icon: "construction", test: (s) => s.projects >= 5 },
-  { id: "files-20", branch: "Espace de travail", title: "Archiviste", text: "20 fichiers rangés dans tes projets.", icon: "inventory_2", test: (s) => s.projectFiles >= 20 },
-  { id: "first-post", branch: "Entraide", title: "Main levée", text: "Tu as posé ta première demande d’aide.", icon: "front_hand", test: (s) => s.posts >= 1 },
-  { id: "first-help", branch: "Entraide", title: "Coup de main", text: "Tu as proposé ton aide pour la première fois.", icon: "volunteer_activism", test: (s) => s.helps >= 1 },
-  { id: "helps-5", branch: "Entraide", title: "Mentor", text: "Tu as proposé ton aide 5 fois.", icon: "diversity_3", test: (s) => s.helps >= 5 },
-  { id: "first-message", branch: "Messages", title: "Brise-glace", text: "Tu as envoyé ton premier message.", icon: "chat", test: (s) => s.messages >= 1 },
-  { id: "first-application", branch: "Candidatures", title: "Candidat", text: "Tu suis ta première candidature.", icon: "assignment_turned_in", test: (s) => s.applications >= 1 },
-  { id: "applications-5", branch: "Candidatures", title: "Persévérant", text: "5 candidatures suivies.", icon: "workspace_premium", test: (s) => s.applications >= 5 },
-  { id: "profile", branch: "Profil", title: "Profil complet", text: "Photo et téléphone renseignés.", icon: "verified_user", test: (s) => s.profileComplete },
+  // Branche Bibliothèque (exigeant : 15 dépôts pour Bibliothécaire !)
+  { id: "first-deposit", branch: "Bibliothèque", tier: 1, title: "Premier dépôt", text: "Dépose 3 documents utiles dans la bibliothèque.", requirement: "3 dépôts", icon: "upload_file", progress: (s) => ({ current: Math.min(s.deposits, 3), target: 3 }), test: (s) => s.deposits >= 3 },
+  { id: "deposits-5", branch: "Bibliothèque", tier: 2, prereqId: "first-deposit", title: "Contributeur", text: "Atteins 8 documents partagés et 3 livres enregistrés.", requirement: "8 dépôts", icon: "auto_stories", progress: (s) => ({ current: Math.min(s.deposits, 8), target: 8 }), test: (s) => s.deposits >= 8 },
+  { id: "deposits-10", branch: "Bibliothèque", tier: 3, rare: true, prereqId: "deposits-5", title: "Bibliothécaire", text: "15 documents déposés : tu débloques le statut Bibliothécaire !", requirement: "15 dépôts", icon: "local_library", progress: (s) => ({ current: Math.min(s.deposits, 15), target: 15 }), test: (s) => s.deposits >= 15 },
+
+  // Branche Langues (Duolingo-style)
+  { id: "lang-start", branch: "Langues", tier: 1, title: "Premiers mots", text: "Termine 3 leçons interactives de langue.", requirement: "3 leçons", icon: "translate", progress: (s) => ({ current: Math.min(s.langLessons, 3), target: 3 }), test: (s) => s.langLessons >= 3 },
+  { id: "lang-streak", branch: "Langues", tier: 2, prereqId: "lang-start", title: "Régulier", text: "Maintiens une série active de 7 jours ou termine 12 leçons.", requirement: "7 jours ou 12 leçons", icon: "local_fire_department", progress: (s) => ({ current: Math.min(Math.max(s.langStreak, Math.floor(s.langLessons * 7 / 12)), 7), target: 7 }), test: (s) => s.langStreak >= 7 || s.langLessons >= 12 },
+  { id: "lang-polyglot", branch: "Langues", tier: 3, rare: true, prereqId: "lang-streak", title: "Polyglotte", text: "Pratique 3 langues et complète 25 leçons au total.", requirement: "3 langues & 25 leçons", icon: "public", progress: (s) => ({ current: Math.min(s.langLessons, 25), target: 25 }), test: (s) => s.langLanguages >= 3 && s.langLessons >= 25 },
+
+  // Branche Espace de travail
+  { id: "first-project", branch: "Espace de travail", tier: 1, title: "Premier projet", text: "Crée 2 projets organisés dans ton espace.", requirement: "2 projets", icon: "rocket_launch", progress: (s) => ({ current: Math.min(s.projects, 2), target: 2 }), test: (s) => s.projects >= 2 },
+  { id: "projects-5", branch: "Espace de travail", tier: 2, prereqId: "first-project", title: "Bâtisseur", text: "Mène 6 projets et enregistre 5 livres dans ton espace.", requirement: "6 projets", icon: "construction", progress: (s) => ({ current: Math.min(s.projects, 6), target: 6 }), test: (s) => s.projects >= 6 },
+  { id: "files-20", branch: "Espace de travail", tier: 3, rare: true, prereqId: "projects-5", title: "Archiviste", text: "Range 30 fichiers compressés dans tes projets.", requirement: "30 fichiers", icon: "inventory_2", progress: (s) => ({ current: Math.min(s.projectFiles, 30), target: 30 }), test: (s) => s.projectFiles >= 30 },
+
+  // Branche Entraide
+  { id: "first-post", branch: "Entraide", tier: 1, title: "Main levée", text: "Partage 2 questions ou pistes avec la communauté.", requirement: "2 publications", icon: "front_hand", progress: (s) => ({ current: Math.min(s.posts, 2), target: 2 }), test: (s) => s.posts >= 2 },
+  { id: "first-help", branch: "Entraide", tier: 2, prereqId: "first-post", title: "Coup de main", text: "Propose ton aide concrète à 5 étudiants.", requirement: "5 aides", icon: "volunteer_activism", progress: (s) => ({ current: Math.min(s.helps, 5), target: 5 }), test: (s) => s.helps >= 5 },
+  { id: "helps-5", branch: "Entraide", tier: 3, rare: true, prereqId: "first-help", title: "Mentor", text: "Aide 15 étudiants différents : badge rare communautaire.", requirement: "15 aides", icon: "diversity_3", progress: (s) => ({ current: Math.min(s.helps, 15), target: 15 }), test: (s) => s.helps >= 15 },
+
+  // Branche Messages & Réseau
+  { id: "first-message", branch: "Messages", tier: 1, title: "Brise-glace", text: "Échange 10 messages dans la messagerie.", requirement: "10 messages", icon: "chat", progress: (s) => ({ current: Math.min(s.messages, 10), target: 10 }), test: (s) => s.messages >= 10 },
+  { id: "messages-50", branch: "Messages", tier: 2, prereqId: "first-message", title: "Connecteur", text: "Atteins 50 messages envoyés dans tes groupes et échanges.", requirement: "50 messages", icon: "forum", progress: (s) => ({ current: Math.min(s.messages, 50), target: 50 }), test: (s) => s.messages >= 50 },
+
+  // Branche Candidatures & Profil
+  { id: "profile", branch: "Candidatures", tier: 1, title: "Profil vérifiable", text: "Ajoute photo, téléphone et une bio d’au moins 15 caractères.", requirement: "Photo + tél + bio", icon: "verified_user", progress: (s) => ({ current: s.profileComplete ? 1 : 0, target: 1 }), test: (s) => s.profileComplete },
+  { id: "first-application", branch: "Candidatures", tier: 2, prereqId: "profile", title: "Candidat actif", text: "Suis sérieusement 3 candidatures.", requirement: "3 candidatures", icon: "assignment_turned_in", progress: (s) => ({ current: Math.min(s.applications, 3), target: 3 }), test: (s) => s.applications >= 3 },
+  { id: "applications-5", branch: "Candidatures", tier: 3, rare: true, prereqId: "first-application", title: "Persévérant", text: "Pilote 10 candidatures complètes vers des offres vérifiées.", requirement: "10 candidatures", icon: "workspace_premium", progress: (s) => ({ current: Math.min(s.applications, 10), target: 10 }), test: (s) => s.applications >= 10 },
 ];
+

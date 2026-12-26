@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { addLog, makeId } from "./accounts";
-import type { Category, LibraryItem } from "./accounts";
+import { addLog, makeId, prefsOf } from "./accounts";
+import type { Account, Category, LibraryItem } from "./accounts";
 import { backendRequest } from "./backendApi";
 import { supabase, supabaseBucket } from "./supabaseStorage";
-import { getBlob, removeBlob, saveBlob, sizeLabel } from "./blobs";
+import { getBlob, putBlob, removeBlob, sizeLabel } from "./blobs";
 import { FAMILIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
 import { Btn, Empty, Field, Heading, Modal, Notice, Sym, dateLabel } from "./ui";
@@ -19,7 +19,6 @@ export const BUILTIN_CATEGORIES: Category[] = [
 ];
 
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-// L'icône d'une catégorie créée est choisie d'après son nom (mots-clés, accents ignorés).
 const ICON_RULES: [RegExp, string][] = [
   [/math|algebre|analyse|statist|probab/, "functions"], [/chimi|labo/, "science"], [/physi|mecani|thermo|electri/, "bolt"],
   [/bio|genet|botani|zoolog|ecolog/, "biotech"], [/sante|medec|anatom|pharma|infirm|clinique/, "medical_services"],
@@ -43,7 +42,7 @@ export function iconForName(name: string): string {
 const MAX_FILE = 30 * 1024 * 1024;
 
 async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<void> {
-  if (!supabase) throw new Error("Supabase Storage n’est pas configuré.");
+  if (!supabase) throw new Error("Le stockage des documents est momentanément indisponible. Réessayez plus tard.");
   const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
     documentId,
     fileName,
@@ -56,23 +55,116 @@ async function uploadLibraryFile(documentId: string, file: Blob, fileName: strin
     file,
     { contentType: file.type || "application/octet-stream", upsert: false },
   );
-  if (error) throw new Error(`Supabase n’a pas pu enregistrer le fichier : ${error.message}`);
+  if (error) throw new Error("Impossible d’enregistrer le document pour le moment. Vérifiez votre connexion et réessayez.");
 }
 
-async function downloadLibraryFile(documentId: string): Promise<Blob> {
-  const { url } = await backendRequest<{ url: string }>(
-    `/api/library/${encodeURIComponent(documentId)}/download-url`,
-  );
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Le téléchargement Supabase a échoué (HTTP ${response.status}).`);
-  return response.blob();
+async function fetchLibraryBlob(documentId: string): Promise<Blob | null> {
+  try {
+    const { url } = await backendRequest<{ url: string }>(`/api/library/${encodeURIComponent(documentId)}/download-url`);
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return await res.blob();
+  } catch {
+    return (await getBlob(`savedlib:${documentId}`)) ?? (await getBlob(`lib:${documentId}`)) ?? null;
+  }
 }
 
 async function deleteLibraryFile(documentId: string): Promise<void> {
   await backendRequest<{ ok: true }>(`/api/library/${encodeURIComponent(documentId)}/delete`, {});
 }
 
-export default function LibraryHub({ account, shared, update, notify }: SpaceProps) {
+export function LibraryReaderModal({
+  item,
+  account,
+  onClose,
+}: {
+  item: LibraryItem;
+  account: Account;
+  onClose: () => void;
+}) {
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [previewType, setPreviewType] = useState<"pdf" | "image" | "text" | "none">("none");
+  const [textContent, setTextContent] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    setLoading(true);
+    void (async () => {
+      const blob = await fetchLibraryBlob(item.id);
+      if (!active) return;
+      if (!blob) {
+        setPreviewType("none");
+        setLoading(false);
+        return;
+      }
+      const lower = item.fileName.toLowerCase();
+      if (blob.type.includes("pdf") || lower.endsWith(".pdf")) {
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(`${objectUrl}#toolbar=0&navpanes=0`);
+        setPreviewType("pdf");
+      } else if (blob.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/.test(lower)) {
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+        setPreviewType("image");
+      } else if (blob.type.startsWith("text/") || /\.(txt|md|csv)$/.test(lower)) {
+        const txt = await blob.text();
+        setTextContent(txt.slice(0, 20000));
+        setPreviewType("text");
+      } else {
+        setPreviewType("none");
+      }
+      setLoading(false);
+    })();
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [item.id, item.fileName]);
+
+  return (
+    <Modal title={item.title} onClose={onClose}>
+      <div className="reader-shell" onContextMenu={(e) => e.preventDefault()}>
+        <div className="reader-meta">
+          <span>{item.author}</span>
+          <span>·</span>
+          <span>{item.subject || "Ressource"}</span>
+          <span>·</span>
+          <span>{sizeLabel(item.fileSize)}</span>
+        </div>
+        <div className="reader-frame">
+          <div className="reader-watermark" aria-hidden="true">
+            Lecture protégée · {account.name} · {account.email}
+          </div>
+          {loading ? (
+            <div className="reader-empty"><div className="spinner" /><p>Ouverture du document dans le lecteur sécurisé…</p></div>
+          ) : previewType === "pdf" ? (
+            <iframe title={item.title} src={previewUrl} className="reader-iframe" />
+          ) : previewType === "image" ? (
+            <img src={previewUrl} alt={item.title} className="reader-img" draggable={false} />
+          ) : previewType === "text" ? (
+            <pre className="reader-text">{textContent}</pre>
+          ) : (
+            <div className="reader-empty">
+              <Sym>auto_stories</Sym>
+              <strong>Aperçu protégé indisponible hors ligne</strong>
+              <p className="muted small">
+                {item.description || "Ce document est réservé à la consultation dans Student World AI pour protéger le droit d’auteur."}
+              </p>
+              <p className="muted small">Fichier : {item.fileName}</p>
+            </div>
+          )}
+        </div>
+        <p className="reader-notice">
+          <Sym>shield</Sym> Par respect pour le droit d’auteur, ce document se lit directement dans Student World AI (sans téléchargement physique sur l’appareil).
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+export default function LibraryHub({ account, shared, update, notify, onNavigate }: SpaceProps) {
   const { language } = useLanguage();
   const tr = (key: string) => t(key, language);
   const [openId, setOpenId] = useState("");
@@ -80,16 +172,26 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
   const [deposit, setDeposit] = useState(false);
   const [newCat, setNewCat] = useState(false);
   const [catName, setCatName] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [savingId, setSavingId] = useState("");
+  const [readingItem, setReadingItem] = useState<LibraryItem | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState("");
+
+  const prefs = prefsOf(account);
+  const savedIds = prefs.savedLibraryIds ?? [];
+
   const categories = [...BUILTIN_CATEGORIES, ...shared.categories];
   const categoryName = (category: Category) => {
     const index = BUILTIN_CATEGORIES.findIndex((builtin) => builtin.id === category.id);
     return index < 0 ? category.name : tr(`libraryCategory${index}`);
   };
   const current = categories.find((c) => c.id === openId) ?? null;
-  const items = shared.library.filter((i) => (!current || i.categoryId === current.id) && norm(`${i.title} ${i.author === "Auteur inconnu" ? tr("libraryUnknownAuthor") : i.author} ${i.subject} ${i.depositorName}`).includes(norm(query)))
+  const items = shared.library
+    .filter((i) => (!current || i.categoryId === current.id) && norm(`${i.title} ${i.author === "Auteur inconnu" ? tr("libraryUnknownAuthor") : i.author} ${i.subject} ${i.depositorName}`).includes(norm(query)))
     .sort((a, b) => b.depositedAt.localeCompare(a.depositedAt));
 
   useEffect(() => {
+    if (!supabase) return;
     let active = true;
     void (async () => {
       for (const item of shared.library) {
@@ -104,10 +206,11 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       if (active) notify(error instanceof Error ? error.message : tr("libraryLegacyTransferFailed"));
     });
     return () => { active = false; };
-  }, [account.id, shared.library]);
+  }, [account.id, shared.library.length]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (uploading) return;
     const form = e.currentTarget; const f = new FormData(form);
     const file = f.get("file");
     if (!(file instanceof File) || file.size === 0) { notify(tr("libraryChooseFile")); return; }
@@ -117,13 +220,20 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       id: makeId(), title: v("title"), categoryId: v("category"), author: v("author") || "Auteur inconnu", depositorId: account.id, depositorName: account.name,
       depositedAt: new Date().toISOString(), description: v("description"), subject: v("subject"), year: v("year"), language: v("language"), fileName: file.name, fileSize: file.size,
     };
-    try { await uploadLibraryFile(item.id, file, file.name); } catch (error) {
+    setUploading(true);
+    try {
+      await uploadLibraryFile(item.id, file, file.name);
+      update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
+      form.reset();
+      setDeposit(false);
+      notify(tr("libraryDocumentDeposited"));
+    } catch (error) {
       notify(error instanceof Error ? error.message : tr("libraryUploadFailed"));
-      return;
+    } finally {
+      setUploading(false);
     }
-    update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
-    setDeposit(false); notify(tr("libraryDocumentDeposited"));
   }
+
   function createCategory(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const name = catName.trim();
@@ -132,18 +242,37 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
     update((s) => ({ ...s, categories: [...s.categories, category] }));
     setNewCat(false); setCatName(""); notify(tr("libraryCategoryCreated").replace("{name}", name));
   }
-  async function download(i: LibraryItem) {
+
+  async function toggleSaveInWorkspace(item: LibraryItem) {
+    const already = savedIds.includes(item.id);
+    setSavingId(item.id);
     try {
-      const blob = await downloadLibraryFile(i.id);
-      saveBlob(i.fileName, blob);
-    } catch (error) {
-      const localFile = await getBlob(`lib:${i.id}`);
-      if (localFile) saveBlob(i.fileName, localFile);
-      else notify(error instanceof Error ? error.message : tr("libraryDownloadFailed"));
+      if (already) {
+        await removeBlob(`savedlib:${item.id}`);
+        update((s) => ({
+          ...s,
+          accounts: s.accounts.map((a) =>
+            a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), savedLibraryIds: savedIds.filter((id) => id !== item.id) } } : a,
+          ),
+        }));
+        notify("Retiré de Mon espace → Bibliothèque.");
+      } else {
+        const blob = await fetchLibraryBlob(item.id);
+        if (blob) await putBlob(`savedlib:${item.id}`, blob).catch(() => undefined);
+        update((s) => ({
+          ...s,
+          accounts: s.accounts.map((a) =>
+            a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), savedLibraryIds: [item.id, ...savedIds] } } : a,
+          ),
+        }));
+        notify("Enregistré dans Mon espace → Bibliothèque (lecture intégrée) !");
+      }
+    } finally {
+      setSavingId("");
     }
   }
+
   async function remove(i: LibraryItem) {
-    if (!window.confirm(tr("libraryConfirmDelete").replace("{title}", i.title))) return;
     try {
       await deleteLibraryFile(i.id);
     } catch (error) {
@@ -151,41 +280,108 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
       return;
     }
     update((s) => ({ ...s, library: s.library.filter((x) => x.id !== i.id) }));
+    setConfirmDeleteId("");
   }
 
   return (<>
-    <Heading eyebrow={`Student World AI · ${tr("libraryTitle")}`} title={current ? categoryName(current) : tr("libraryTitle")} description={current ? tr("libraryCategoryDescription") : tr("libraryDescription")}
-      action={<div className="heading-actions">{current && <Btn kind="quiet" onClick={() => { setOpenId(""); setQuery(""); }}>← {tr("libraryCategories")}</Btn>}<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn></div>} />
-    <Notice>{tr("libraryStorageNotice")}</Notice>
+    <Heading
+      eyebrow={`Student World AI · ${tr("libraryTitle")}`}
+      title={current ? categoryName(current) : tr("libraryTitle")}
+      description="Consulte et lis les documents directement dans l’application, ou enregistre-les dans Mon espace → Bibliothèque."
+      action={
+        <div className="heading-actions">
+          {current && <Btn kind="quiet" onClick={() => { setOpenId(""); setQuery(""); }}>← {tr("libraryCategories")}</Btn>}
+          <Btn kind="secondary" onClick={() => onNavigate("espace-travail")}>Mon espace ({savedIds.length})</Btn>
+          <Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>
+        </div>
+      }
+    />
+
+    <Notice>
+      Pour protéger le droit d’auteur, aucun fichier tiers n’est téléchargé physiquement sur ton appareil : clique sur « Lire » ou enregistre-le dans Mon espace → Bibliothèque.
+    </Notice>
+
     {!current && (<>
       <div className="category-grid">
         {categories.map((c, i) => (
           <button type="button" key={c.id} className="category-tile" style={{ animationDelay: `${i * 45}ms` }} onClick={() => setOpenId(c.id)}>
-            <span className="category-icon"><Sym>{c.icon}</Sym></span><strong>{categoryName(c)}</strong><small>{tr("libraryDocumentCount").replace("{count}", String(shared.library.filter((x) => x.categoryId === c.id).length))}</small>
+            <span className="category-icon"><Sym>{c.icon}</Sym></span>
+            <strong>{categoryName(c)}</strong>
+            <small>{tr("libraryDocumentCount").replace("{count}", String(shared.library.filter((x) => x.categoryId === c.id).length))}</small>
           </button>
         ))}
-        <button type="button" className="category-tile category-new" onClick={() => setNewCat(true)}><span className="category-icon"><Sym>add</Sym></span><strong>{tr("libraryNewCategory")}</strong><small>{tr("libraryIconAdapts")}</small></button>
+        <button type="button" className="category-tile category-new" onClick={() => setNewCat(true)}>
+          <span className="category-icon"><Sym>add</Sym></span>
+          <strong>{tr("libraryNewCategory")}</strong>
+          <small>{tr("libraryIconAdapts")}</small>
+        </button>
       </div>
-      <section className="card"><div className="section-title-row"><div><p className="eyebrow">{tr("libraryRecent")}</p><h2>{tr("libraryLatestDeposits")}</h2></div></div>
-        {shared.library.length ? <div className="record-list">{shared.library.slice(0, 5).map((i) => <article className="record-card" key={i.id}><span className="record-icon"><Sym>{categories.find((c) => c.id === i.categoryId)?.icon ?? "folder"}</Sym></span><div className="record-details"><h3>{i.title}</h3><p>{i.depositorName} · {dateLabel(i.depositedAt, language)}</p></div></article>)}</div>
-          : <Empty icon="auto_stories" title={tr("libraryEmpty")} text={tr("libraryEmptyFirstDocument")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} />}
+      <section className="card">
+        <div className="section-title-row"><div><p className="eyebrow">{tr("libraryRecent")}</p><h2>{tr("libraryLatestDeposits")}</h2></div></div>
+        {shared.library.length ? (
+          <div className="record-list">
+            {[...shared.library].sort((a, b) => b.depositedAt.localeCompare(a.depositedAt)).slice(0, 6).map((i) => {
+              const saved = savedIds.includes(i.id);
+              return (
+                <article className="record-card" key={i.id}>
+                  <span className="record-icon"><Sym>{categories.find((c) => c.id === i.categoryId)?.icon ?? "folder"}</Sym></span>
+                  <div className="record-details">
+                    <h3>{i.title}</h3>
+                    <p>{i.depositorName} · {dateLabel(i.depositedAt, language)}</p>
+                  </div>
+                  <div className="record-actions">
+                    <Btn kind="secondary" onClick={() => setReadingItem(i)}>Lire</Btn>
+                    <Btn kind="quiet" disabled={savingId === i.id} onClick={() => { void toggleSaveInWorkspace(i); }}>
+                      {saved ? "Dans mon espace" : "Enregistrer"}
+                    </Btn>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <Empty icon="auto_stories" title={tr("libraryEmpty")} text={tr("libraryEmptyFirstDocument")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} />
+        )}
       </section>
     </>)}
+
     {current && (<>
       <div className="toolbar"><input type="search" placeholder={tr("librarySearchPlaceholder")} aria-label={tr("librarySearch")} value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-      {items.length ? <div className="record-list">{items.map((i) => (
-        <article className="record-card" key={i.id}>
-          <span className="record-icon"><Sym>{current.icon}</Sym></span>
-          <div className="record-details"><h3>{i.title}</h3>
-            <p>{tr("libraryAuthor")}: {i.author === "Auteur inconnu" ? tr("libraryUnknownAuthor") : i.author} · {tr("libraryDepositedBy")} {i.depositorName} {tr("libraryOn")} {dateLabel(i.depositedAt, language)}</p>
-            <p className="muted">{[i.subject, i.year && `${tr("libraryYear")} ${i.year}`, i.language, sizeLabel(i.fileSize)].filter(Boolean).join(" · ")}</p>
-            {i.description && <p>{i.description}</p>}</div>
-          <div className="record-actions">
-            <Btn kind="secondary" onClick={() => { void download(i); }}>{tr("libraryDownload")}</Btn>
-            {i.depositorId === account.id && <Btn kind="quiet" onClick={() => remove(i)}>{tr("libraryDelete")}</Btn>}
-          </div>
-        </article>))}</div> : <section className="card"><Empty icon={current.icon} title={tr("libraryNothingHere")} text={tr("libraryBeFirst")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} /></section>}
+      {items.length ? (
+        <div className="record-list">
+          {items.map((i) => {
+            const saved = savedIds.includes(i.id);
+            return (
+              <article className="record-card" key={i.id}>
+                <span className="record-icon"><Sym>{current.icon}</Sym></span>
+                <div className="record-details">
+                  <h3>{i.title}</h3>
+                  <p>{tr("libraryAuthor")}: {i.author === "Auteur inconnu" ? tr("libraryUnknownAuthor") : i.author} · {tr("libraryDepositedBy")} {i.depositorName} {tr("libraryOn")} {dateLabel(i.depositedAt, language)}</p>
+                  <p className="muted">{[i.subject, i.year && `${tr("libraryYear")} ${i.year}`, i.language, sizeLabel(i.fileSize)].filter(Boolean).join(" · ")}</p>
+                  {i.description && <p>{i.description}</p>}
+                </div>
+                <div className="record-actions">
+                  <Btn onClick={() => setReadingItem(i)}>Lire</Btn>
+                  <Btn kind="secondary" disabled={savingId === i.id} onClick={() => { void toggleSaveInWorkspace(i); }}>
+                    {savingId === i.id ? "Enregistrement…" : saved ? "Dans mon espace ✓" : "Enregistrer dans mon espace"}
+                  </Btn>
+                  {i.depositorId === account.id && (confirmDeleteId === i.id ? (
+                    <><Btn kind="danger" onClick={() => { void remove(i); }}>{tr("libraryDelete")}</Btn><Btn kind="quiet" onClick={() => setConfirmDeleteId("")}>{language === "fr" ? "Annuler" : "Cancel"}</Btn></>
+                  ) : (
+                    <Btn kind="quiet" onClick={() => setConfirmDeleteId(i.id)}>{tr("libraryDelete")}</Btn>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="card"><Empty icon={current.icon} title={tr("libraryNothingHere")} text={tr("libraryBeFirst")} action={<Btn onClick={() => setDeposit(true)}>{tr("libraryDepositDocument")}</Btn>} /></section>
+      )}
     </>)}
+
+    {readingItem && <LibraryReaderModal item={readingItem} account={account} onClose={() => setReadingItem(null)} />}
+
     {deposit && <Modal title={tr("libraryDepositDocument")} onClose={() => setDeposit(false)}>
       <form className="form-stack" onSubmit={submit}>
         <Field label={tr("libraryTitleRequired")}><input name="title" required maxLength={140} /></Field>
@@ -199,8 +395,9 @@ export default function LibraryHub({ account, shared, update, notify }: SpacePro
         <Field label={tr("libraryLanguageOptional")}><input name="language" maxLength={40} /></Field>
         <Field label={tr("libraryDescriptionOptional")}><textarea name="description" rows={3} maxLength={500} /></Field>
         <p className="muted small">{tr("libraryAutoDetails").replace("{name}", account.name)}</p>
-        <div><Btn type="submit">{tr("libraryDeposit")}</Btn></div>
+        <div><Btn type="submit" disabled={uploading}>{uploading ? (language === "fr" ? "Envoi…" : "Uploading…") : tr("libraryDeposit")}</Btn></div>
       </form></Modal>}
+
     {newCat && <Modal title={tr("libraryNewCategory")} onClose={() => setNewCat(false)}>
       <form className="form-stack" onSubmit={createCategory}>
         <Field label={tr("libraryCategoryName")}><input value={catName} onChange={(e) => setCatName(e.target.value)} required maxLength={50} placeholder={tr("libraryCategoryPlaceholder")} autoFocus /></Field>

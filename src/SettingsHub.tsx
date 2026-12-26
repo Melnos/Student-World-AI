@@ -1,39 +1,90 @@
 import { useRef, useState } from "react";
 import type { DragEvent } from "react";
-import { addLog, prefsOf } from "./accounts";
+import { passwordProblem, prefsOf } from "./accounts";
 import type { Account, Prefs } from "./accounts";
+import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, SPECIALTIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
-import { Avatar, Btn, Field, Heading, Sym } from "./ui";
+import { Avatar, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
 import { useTheme } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
+import { toUserErrorMessage } from "./userErrors";
 import type { PageId } from "./types";
 
-type Section = "compte" | "langue" | "notifications" | "apparence" | "securite" | "donnees" | "apropos";
+type Section = "compte" | "apparence" | "langue" | "notifications" | "securite" | "donnees" | "apropos";
+
 const SECTIONS: { id: Section; labelKey: string; icon: string; hintKey: string }[] = [
   { id: "compte", labelKey: "settingsSectionProfile", icon: "person", hintKey: "settingsHintProfile" },
+  { id: "apparence", labelKey: "settingsSectionAppearance", icon: "palette", hintKey: "settingsHintAppearance" },
   { id: "langue", labelKey: "settingsSectionLanguage", icon: "translate", hintKey: "settingsHintLanguage" },
   { id: "notifications", labelKey: "settingsSectionNotifications", icon: "notifications", hintKey: "settingsHintNotifications" },
-  { id: "apparence", labelKey: "settingsSectionAppearance", icon: "palette", hintKey: "settingsHintAppearance" },
   { id: "securite", labelKey: "settingsSectionSecurity", icon: "lock", hintKey: "settingsHintSecurity" },
   { id: "donnees", labelKey: "settingsSectionData", icon: "folder", hintKey: "settingsHintData" },
   { id: "apropos", labelKey: "settingsSectionAbout", icon: "info", hintKey: "settingsHintAbout" },
 ];
 
-const NAV_OPTIONS: { id: PageId; label: string; icon: string }[] = [
-  { id: "tableau-de-bord", label: "Tableau de bord", icon: "dashboard" },
-  { id: "opportunites", label: "Opportunités", icon: "work_outline" },
-  { id: "suivi-candidatures", label: "Candidatures", icon: "assignment" },
-  { id: "calendrier", label: "Calendrier", icon: "calendar_month" },
-  { id: "bibliotheque", label: "Bibliothèque", icon: "auto_stories" },
-  { id: "espace-travail", label: "Espace de travail", icon: "edit_note" },
-  { id: "assistant-ia", label: "Assistant IA", icon: "smart_toy" },
-  { id: "communaute", label: "Entraide", icon: "volunteer_activism" },
-  { id: "messages", label: "Messages", icon: "chat" },
-  { id: "progression", label: "Progression", icon: "military_tech" },
-  { id: "notifications", label: "Notifications", icon: "notifications" },
+const NAV_OPTIONS: { id: PageId; labelKey: string; icon: string }[] = [
+  { id: "opportunites", labelKey: "opportunities", icon: "work_outline" },
+  { id: "suivi-candidatures", labelKey: "applicationTracking", icon: "assignment" },
+  { id: "calendrier", labelKey: "calendar", icon: "calendar_month" },
+  { id: "bibliotheque", labelKey: "library", icon: "auto_stories" },
+  { id: "espace-travail", labelKey: "workspace", icon: "edit_note" },
+  { id: "assistant-ia", labelKey: "assistantIA", icon: "smart_toy" },
+  { id: "apprentissage-langues", labelKey: "languages", icon: "translate" },
+  { id: "communaute", labelKey: "peerSupport", icon: "volunteer_activism" },
+  { id: "messages", labelKey: "messages", icon: "chat" },
+  { id: "progression", labelKey: "progress", icon: "military_tech" },
+  { id: "notifications", labelKey: "notifications", icon: "notifications" },
 ];
+
+function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`st-switch ${checked ? "is-on" : ""}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="st-switch-thumb" />
+    </button>
+  );
+}
+
+function SettingRow({
+  icon,
+  title,
+  hint,
+  control,
+}: {
+  icon: string;
+  title: string;
+  hint?: string;
+  control: React.ReactNode;
+}) {
+  return (
+    <div className="st-row">
+      <div className="st-row-lead">
+        <span className="st-row-icon"><Sym>{icon}</Sym></span>
+        <div className="st-row-copy">
+          <strong>{title}</strong>
+          {hint && <small>{hint}</small>}
+        </div>
+      </div>
+      <div className="st-row-control">{control}</div>
+    </div>
+  );
+}
 
 function resizeToDataUrl(file: File, size = 256): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -42,7 +93,8 @@ function resizeToDataUrl(file: File, size = 256): Promise<string> {
     img.onload = () => {
       const side = Math.min(img.width, img.height);
       const canvas = document.createElement("canvas");
-      canvas.width = size; canvas.height = size;
+      canvas.width = size;
+      canvas.height = size;
       canvas.getContext("2d")?.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
       URL.revokeObjectURL(url);
       resolve(canvas.toDataURL("image/jpeg", 0.85));
@@ -52,7 +104,12 @@ function resizeToDataUrl(file: File, size = 256): Promise<string> {
   });
 }
 
-export default function SettingsHub({ account, update, notify, onProfileSaved }: SpaceProps & { onProfileSaved?: (name: string, university: string, field: string, specialty: string) => void }) {
+export default function SettingsHub({
+  account,
+  update,
+  notify,
+  onProfileSaved,
+}: SpaceProps & { onProfileSaved?: (name: string, university: string, field: string, specialty: string) => void }) {
   const [section, setSection] = useState<Section>("compte");
   const [drag, setDrag] = useState(false);
   const [family, setFamily] = useState(account.student?.field ?? "");
@@ -61,229 +118,644 @@ export default function SettingsHub({ account, update, notify, onProfileSaved }:
   const { theme, setTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [confirmResetLang, setConfirmResetLang] = useState(false);
+
+  const isFr = language === "fr";
+  const roleLabel = account.role === "student"
+    ? (isFr ? "Étudiant" : "Student")
+    : account.role === "organization"
+      ? (isFr ? "Organisation" : "Organization")
+      : (isFr ? "Administration" : "Admin");
 
   const setPref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => {
-    update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), [key]: value } } : a)) }));
-    if (key === "theme") {
-      setTheme(value === "sombre" ? "dark" : "light");
-    }
-    if (key === "uiLang") {
-      setLanguage(value as "en" | "fr");
-    }
+    update((s) => ({
+      ...s,
+      accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, prefs: { ...(a.prefs ?? {}), [key]: value } } : a)),
+    }));
+    if (key === "theme") setTheme(value === "sombre" ? "dark" : "light");
+    if (key === "uiLang") setLanguage(value as "en" | "fr");
   };
-  const patch = (changes: Partial<Account>) => update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, ...changes } : a)) }));
 
+  const patch = (changes: Partial<Account>) =>
+    update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, ...changes } : a)) }));
+
+  const pinnedSlots: PageId[] = (prefs.mobileNav ?? []).filter((id) => id !== "tableau-de-bord").slice(0, 3);
   const toggleNav = (id: PageId) => {
-    const current = prefs.mobileNav ?? [];
-    const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id].slice(0, 5);
-    setPref("mobileNav", next);
+    if (id === "tableau-de-bord") return;
+    const next = pinnedSlots.includes(id)
+      ? pinnedSlots.filter((x) => x !== id)
+      : pinnedSlots.length >= 3
+        ? [...pinnedSlots.slice(1), id]
+        : [...pinnedSlots, id];
+    setPref("mobileNav", ["tableau-de-bord", ...next]);
+    setPref("navOrder", "custom");
   };
+
+  function exportMyData() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      account: { id: account.id, name: account.name, email: account.email, role: account.role, student: account.student, prefs: account.prefs },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `student-world-ai-${account.id.slice(0, 8)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(isFr ? "Tes paramètres et ton profil ont été exportés en JSON." : "Your profile and settings were exported as JSON.");
+  }
+
+  function resetLocalLang() {
+    try {
+      window.localStorage.removeItem(`student-world-ai.duolang.v1.${account.id}`);
+      window.localStorage.removeItem("nav-frequencies");
+    } catch { /* ignore */ }
+    setConfirmResetLang(false);
+    notify(isFr ? "Progression locale des langues et fréquences réinitialisées." : "Local language progress and frequencies reset.");
+  }
 
   async function takePhoto(file: File | undefined) {
     if (!file || !file.type.startsWith("image/")) { notify(t("settingsChooseImageError", language)); return; }
     try { patch({ photo: await resizeToDataUrl(file) }); notify(t("settingsPhotoUpdated", language)); } catch { notify(t("settingsImageReadError", language)); }
   }
-  function onDrop(e: DragEvent<HTMLDivElement>) { e.preventDefault(); setDrag(false); void takePhoto(e.dataTransfer.files[0]); }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDrag(false);
+    void takePhoto(e.dataTransfer.files[0]);
+  }
+
+  const resolveField = (value: string) => {
+    const idx = FAMILIES.findIndex((field, optionIndex) =>
+      field === value ||
+      t(`authFieldOption${optionIndex}`, language) === value ||
+      t(`authFieldOption${optionIndex}`, language === "en" ? "fr" : "en") === value,
+    );
+    return idx < 0 ? "" : FAMILIES[idx] ?? "";
+  };
+
+  const fieldLabel = (field: string) => {
+    const idx = FAMILIES.indexOf(field);
+    return idx < 0 ? field : t(`authFieldOption${idx}`, language);
+  };
+
   function saveAccount(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget); const v = (k: string) => String(f.get(k) ?? "").trim();
+    const f = new FormData(e.currentTarget);
+    const v = (k: string) => String(f.get(k) ?? "").trim();
     const changes: Partial<Account> = { name: v("name"), phone: v("phone"), bio: v("bio") };
     if (account.student) {
-      const field = v("field");
-      if (!FAMILIES.includes(field)) { notify(t("settingsChooseFieldError", language)); return; }
+      const field = resolveField(v("field"));
+      if (!field) { notify(t("settingsChooseFieldError", language)); return; }
       changes.student = { university: v("university"), field, specialty: v("specialty") };
       onProfileSaved?.(v("name"), v("university"), field, v("specialty"));
     }
-    patch(changes); notify(t("settingsSaved", language));
+    patch(changes);
+    notify(t("settingsSaved", language));
   }
-  return (<>
-    <Heading eyebrow={`Student World AI · ${t("settingsTitle", language)}`} title={t("settingsTitle", language)} description={t("settingsDescription", language)} />
-    <div className="settings">
-      <nav className="settings-nav" aria-label={t("settingsTitle", language)}>
-      {SECTIONS.map((s) => <button type="button" key={s.id} className={section === s.id ? "on" : ""} onClick={() => setSection(s.id)}><Sym>{s.icon}</Sym><span><strong>{t(s.labelKey, language)}</strong><small>{t(s.hintKey, language)}</small></span></button>)}
-      </nav>
-      <div className="settings-body" key={section}>
-        {section === "compte" && (<>
-        <section className="card"><p className="eyebrow">{t("settingsPhotoProfile", language)}</p><h2>{t("settingsYourPhoto", language)}</h2>
-            <div className={`dropzone ${drag ? "drag" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop} onClick={() => fileRef.current?.click()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") fileRef.current?.click(); }}>
-            <Avatar name={account.name} photo={account.photo} size={88} /><div><strong>{t("settingsDropPhoto", language)}</strong><small>{t("settingsChoosePhoto", language)}</small></div>
-              <input ref={fileRef} className="cache" type="file" accept="image/*" onChange={(e) => { void takePhoto(e.target.files?.[0]); e.target.value = ""; }} /></div>
-          {account.photo && <div><Btn kind="quiet" onClick={() => patch({ photo: undefined })}>{t("settingsRemovePhoto", language)}</Btn></div>}
-          </section>
-        <section className="card"><p className="eyebrow">{t("settingsInformation", language)}</p><h2>{t("settingsPersonalInformation", language)}</h2>
-            <form className="form-stack" onSubmit={saveAccount}>
-            <Field label={account.org ? t("settingsOrganizationName", language) : t("settingsFullName", language)}><input name="name" defaultValue={account.name} required maxLength={120} /></Field>
-            <Field label={t("settingsEmailId", language)}><input value={account.email} readOnly /></Field>
-            <Field label={t("settingsPhone", language)}><input name="phone" type="tel" defaultValue={account.phone ?? ""} maxLength={30} placeholder="+000 00 00 00 00" /></Field>
-              {account.student && <>
-              <Field label={t("settingsUniversity", language)}><input name="university" defaultValue={account.student.university} required maxLength={120} /></Field>
-              <Field label={t("settingsField", language)}><input name="field" list="settings-families" defaultValue={account.student.field} required onChange={(e) => setFamily(e.target.value)} /><datalist id="settings-families">{FAMILIES.map((f) => <option key={f} value={f} />)}</datalist></Field>
-              <Field label={t("settingsSpecialty", language)}><input name="specialty" list="settings-spec" defaultValue={account.student.specialty} maxLength={120} /><datalist id="settings-spec">{(SPECIALTIES[family] ?? []).map((s) => <option key={s} value={s} />)}</datalist></Field></>}
-            <Field label={t("settingsAboutYou", language)}><textarea name="bio" rows={3} defaultValue={account.bio ?? ""} maxLength={300} /></Field>
-            <div><Btn type="submit">{t("settingsSave", language)}</Btn></div>
-            </form></section>
-        </>)}
-        {section === "langue" && <section className="card"><p className="eyebrow">{t("language", language)}</p><h2>{t("settingsLanguageTitle", language)}</h2>
-          <div className="langue-settings">
-            <div className="langue-setting-row">
-              <div><strong>{t("settingsInterfaceLanguage", language)}</strong><small>{t("settingsLanguageHelp", language)}</small></div>
-              <div className="seg">
-                <button type="button" className={language === "en" ? "on" : ""} onClick={() => setPref("uiLang", "en")}>{t("english", language)}</button>
-                <button type="button" className={language === "fr" ? "on" : ""} onClick={() => setPref("uiLang", "fr")}>{t("french", language)}</button>
-              </div>
+
+  return (
+    <div className="st-page">
+      <Heading
+        eyebrow={`Student World AI · ${t("settingsTitle", language)}`}
+        title={t("settingsTitle", language)}
+        description={t("settingsDescription", language)}
+      />
+
+      <div className="st-layout">
+        <aside className="st-rail">
+          <div className="st-rail-user">
+            <Avatar name={account.name} photo={account.photo} size={42} />
+            <div className="st-rail-user-copy">
+              <strong>{account.name}</strong>
+              <small>{roleLabel}</small>
             </div>
-            <p className="muted small">{t("settingsLanguageSaved", language)}</p>
           </div>
-        </section>}
-        {section === "notifications" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionNotifications", language)}</p>
-            <h2>{t("settingsNotificationsTitle", language)}</h2>
-            <div className="setting-row">
-              <span><strong>{t("settingsHelpNotifications", language)}</strong><small>{t("settingsHelpNotificationsHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.notifyHelp} onChange={(e) => setPref("notifyHelp", e.target.checked)} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsMessageNotifications", language)}</strong><small>{t("settingsMessageNotificationsHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.notifyMessages} onChange={(e) => setPref("notifyMessages", e.target.checked)} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsOfferNotifications", language)}</strong><small>{t("settingsOfferNotificationsHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.notifyOffers} onChange={(e) => setPref("notifyOffers", e.target.checked)} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsAchievementToasts", language)}</strong><small>{t("settingsProgressNotifications", language)}</small></span>
-              <input type="checkbox" checked={prefs.achievementToasts} onChange={(e) => setPref("achievementToasts", e.target.checked)} />
-            </div>
-          </section>
-        )}
-        {section === "apparence" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionAppearance", language)}</p>
-            <h2>{t("settingsAppearanceTitle", language)}</h2>
-            <div className="setting-row">
-              <span><strong>{t("settingsDarkMode", language)}</strong><small>{t("settingsThemeToggle", language)}</small></span>
-              <input type="checkbox" checked={theme === "dark"} onChange={(e) => setPref("theme", e.target.checked ? "sombre" : "clair")} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsReducedMotion", language)}</strong><small>{t("settingsReducedMotionHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.reduceMotion} onChange={(e) => setPref("reduceMotion", e.target.checked)} />
-            </div>
-            {account.role === "student" && (
-              <div className="setting-stack">
-                <span><strong>Barre de navigation mobile</strong><small>Choisis jusqu'à 5 pages fréquentes à afficher en bas.</small></span>
-                <div className="nav-picker">
-                  {NAV_OPTIONS.map((opt) => (
-                    <button key={opt.id} type="button" className={`nav-chip ${prefs.mobileNav?.includes(opt.id) ? "on" : ""}`} onClick={() => toggleNav(opt.id)}>
-                      <Sym>{opt.icon}</Sym><span>{opt.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-        {section === "securite" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionSecurity", language)}</p>
-            <h2>{t("settingsSecurityTitle", language)}</h2>
-            <p className="muted">{t("settingsSecuritySoon", language)}</p>
-            <div>
-              <Btn kind="quiet" onClick={() => notify(t("settingsResetPasswordSoon", language))}>
-                {t("settingsResetPassword", language)}
-              </Btn>
-              {/* NEW: Change password feature */}
-              {showChangePassword && (
-                <div className="setting-form">
-                  <div className="setting-row">
-                    <span><strong>{t("settingsNewPassword", language)}</strong></span>
-                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-                  </div>
-                  <div className="setting-row">
-                    <span><strong>{t("settingsConfirmPassword", language)}</strong></span>
-                    <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-                  </div>
-                  <Btn kind="primary" onClick={() => {
-                    if (newPassword !== confirmPassword) {
-                      notify(t("settingsPasswordMismatch", language));
-                    } else {
-                      // TODO: Call backend to update password
-                      notify(t("settingsPasswordUpdated", language));
-                      setShowChangePassword(false);
-                      setNewPassword("");
-                      setConfirmPassword("");
-                    }
-                  }}>
-                    {t("settingsSavePassword", language)}
-                  </Btn>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-        {section === "donnees" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionData", language)}</p>
-            <h2>{t("settingsDataTitle", language)}</h2>
-            <div className="setting-row">
-              <span><strong>{t("settingsSharePresence", language)}</strong><small>{t("settingsSharePresenceHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.sharePresence} onChange={(e) => setPref("sharePresence", e.target.checked)} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsShowEmail", language)}</strong><small>{t("settingsShowEmailHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.showEmail} onChange={(e) => setPref("showEmail", e.target.checked)} />
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("settingsShowPhone", language)}</strong><small>{t("settingsShowPhoneHelp", language)}</small></span>
-              <input type="checkbox" checked={prefs.showPhone} onChange={(e) => setPref("showPhone", e.target.checked)} />
-            </div>
-            <p className="muted small">
-              {t("settingsLocalStorage", language)}
-            </p>
-          </section>
-        )}
-        {section === "apparence" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionAppearance", language)}</p>
-            <h2>{t("settingsAppearanceTitle", language)}</h2>
-            <div className="setting-row">
-              <span><strong>{t("navShowFrequent", language)}</strong></span>
-              <select
-                onChange={(e) => setPref("navOrder", e.target.value as "frequent" | "custom")}
-                defaultValue={prefs.navOrder ?? "frequent"}
+
+          <nav className="st-nav" aria-label={t("settingsTitle", language)}>
+            {SECTIONS.map((s) => (
+              <button
+                type="button"
+                key={s.id}
+                className={`st-nav-btn ${section === s.id ? "is-active" : ""}`}
+                onClick={() => setSection(s.id)}
               >
-                <option value="frequent">{t("navShowFrequent", language)}</option>
-                <option value="custom">{t("navCustomOrder", language)}</option>
-              </select>
-            </div>
-            <div className="setting-row">
-              <span><strong>{t("navNavigationPreference", language)}</strong></span>
-              <p className="muted small">
-                {t("navMostVisited", language)}: pages les plus visitées en premier
-              </p>
-            </div>
-          </section>
-        )}
-        {section === "apropos" && (
-          <section className="card">
-            <p className="eyebrow">{t("settingsSectionAbout", language)}</p>
-            <h2>{t("settingsAboutTitle", language)}</h2>
-            <div className="setting-row">
-              <span>{t("settingsVersion", language)}: 1.0.0</span>
-            </div>
-            <div className="setting-row">
-              <span>{t("settingsAboutPlatform", language)}</span>
-            </div>
-            <div className="setting-row">
-              <span>{t("settingsCopyright", language)} © 2024 Student World AI</span>
-            </div>
-          </section>
-        )}
+                <span className="st-nav-icon"><Sym>{s.icon}</Sym></span>
+                <span className="st-nav-copy">
+                  <strong>{t(s.labelKey, language)}</strong>
+                  <small>{t(s.hintKey, language)}</small>
+                </span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="st-content" key={section}>
+          {section === "compte" && (
+            <>
+              <section
+                className={`st-card st-profile-hero ${drag ? "is-drag" : ""}`}
+                onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={onDrop}
+              >
+                <button
+                  type="button"
+                  className="st-avatar-btn"
+                  onClick={() => fileRef.current?.click()}
+                  aria-label={t("settingsChoosePhoto", language)}
+                >
+                  <Avatar name={account.name} photo={account.photo} size={80} />
+                  <span className="st-avatar-badge"><Sym>photo_camera</Sym></span>
+                </button>
+                <div className="st-profile-meta">
+                  <h2>{account.name}</h2>
+                  <p>{account.email}</p>
+                  <div className="st-profile-actions">
+                    <Btn kind="secondary" onClick={() => fileRef.current?.click()}>
+                      {isFr ? "Changer la photo" : "Change photo"}
+                    </Btn>
+                    {account.photo && (
+                      <Btn kind="quiet" onClick={() => patch({ photo: undefined })}>
+                        {t("settingsRemovePhoto", language)}
+                      </Btn>
+                    )}
+                  </div>
+                </div>
+                <input
+                  ref={fileRef}
+                  className="cache"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => { void takePhoto(e.target.files?.[0]); e.target.value = ""; }}
+                />
+              </section>
+
+              <section className="st-card">
+                <header className="st-card-head">
+                  <h3>{t("settingsPersonalInformation", language)}</h3>
+                  <p>{t("settingsHintProfile", language)}</p>
+                </header>
+                <form className="st-form" onSubmit={saveAccount}>
+                  <div className="st-form-grid">
+                    <Field label={account.org ? t("settingsOrganizationName", language) : t("settingsFullName", language)}>
+                      <input name="name" defaultValue={account.name} required maxLength={120} />
+                    </Field>
+                    <Field label={t("settingsEmailId", language)}>
+                      <input value={account.email} readOnly />
+                    </Field>
+                    <Field label={t("settingsPhone", language)}>
+                      <input name="phone" type="tel" defaultValue={account.phone ?? ""} maxLength={30} placeholder="+000 00 00 00 00" />
+                    </Field>
+                    {account.student && (
+                      <>
+                        <Field label={t("settingsUniversity", language)}>
+                          <input name="university" defaultValue={account.student.university} required maxLength={120} />
+                        </Field>
+                        <Field label={t("settingsField", language)}>
+                          <input
+                            name="field"
+                            list="settings-families"
+                            defaultValue={fieldLabel(account.student.field)}
+                            required
+                            onChange={(e) => setFamily(resolveField(e.target.value) || e.target.value)}
+                          />
+                          <datalist id="settings-families">
+                            {FAMILIES.map((f, index) => <option key={f} value={t(`authFieldOption${index}`, language)} />)}
+                          </datalist>
+                        </Field>
+                        <Field label={t("settingsSpecialty", language)}>
+                          <input name="specialty" list="settings-spec" defaultValue={account.student.specialty} maxLength={120} />
+                          <datalist id="settings-spec">
+                            {(SPECIALTIES[family] ?? []).map((s) => <option key={s} value={s} />)}
+                          </datalist>
+                        </Field>
+                      </>
+                    )}
+                  </div>
+                  <Field label={t("settingsAboutYou", language)}>
+                    <textarea name="bio" rows={3} defaultValue={account.bio ?? ""} maxLength={300} placeholder={isFr ? "Présente-toi en quelques mots…" : "Tell others a bit about you…"} />
+                  </Field>
+                  <div className="st-form-foot">
+                    <Btn type="submit">{t("settingsSave", language)}</Btn>
+                  </div>
+                </form>
+              </section>
+            </>
+          )}
+
+          {section === "apparence" && (
+            <>
+              <section className="st-card">
+                <header className="st-card-head">
+                  <h3>{isFr ? "Thème visuel" : "Visual theme"}</h3>
+                  <p>{isFr ? "Choisis une ambiance confortable pour lire de jour comme de nuit." : "Pick a comfortable contrast palette for day and night."}</p>
+                </header>
+                <div className="st-theme-grid">
+                  <button
+                    type="button"
+                    className={`st-theme-card ${theme === "light" ? "is-active" : ""}`}
+                    onClick={() => setPref("theme", "clair")}
+                  >
+                    <div className="st-theme-preview is-light" aria-hidden="true">
+                      <span className="st-pv-bar" />
+                      <div className="st-pv-cols">
+                        <span className="st-pv-side" />
+                        <span className="st-pv-main"><i /><b /></span>
+                      </div>
+                    </div>
+                    <div className="st-theme-label">
+                      <Sym>light_mode</Sym>
+                      <strong>{isFr ? "Clair" : "Light"}</strong>
+                      {theme === "light" && <span className="st-check"><Sym>check</Sym></span>}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`st-theme-card ${theme === "dark" ? "is-active" : ""}`}
+                    onClick={() => setPref("theme", "sombre")}
+                  >
+                    <div className="st-theme-preview is-dark" aria-hidden="true">
+                      <span className="st-pv-bar" />
+                      <div className="st-pv-cols">
+                        <span className="st-pv-side" />
+                        <span className="st-pv-main"><i /><b /></span>
+                      </div>
+                    </div>
+                    <div className="st-theme-label">
+                      <Sym>dark_mode</Sym>
+                      <strong>{isFr ? "Sombre ardoise" : "Dark slate"}</strong>
+                      {theme === "dark" && <span className="st-check"><Sym>check</Sym></span>}
+                    </div>
+                  </button>
+                </div>
+              </section>
+
+              <section className="st-card">
+                <header className="st-card-head">
+                  <h3>{isFr ? "Confort d’affichage" : "Display comfort"}</h3>
+                </header>
+                <div className="st-rows">
+                  <SettingRow
+                    icon="format_size"
+                    title={isFr ? "Taille de lecture" : "Reading text size"}
+                    hint={isFr ? "Appliquée instantanément sur les pages étudiantes." : "Applied immediately across student pages."}
+                    control={
+                      <div className="st-seg">
+                        {(["normal", "confort", "grand"] as const).map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            className={(prefs.textSize ?? "normal") === sz ? "is-active" : ""}
+                            onClick={() => setPref("textSize", sz)}
+                          >
+                            {sz === "normal" ? "Normal" : sz === "confort" ? "Confort" : "Grand"}
+                          </button>
+                        ))}
+                      </div>
+                    }
+                  />
+                  <SettingRow
+                    icon="motion_photos_off"
+                    title={t("settingsReducedMotion", language)}
+                    hint={t("settingsReducedMotionHelp", language)}
+                    control={
+                      <Switch
+                        checked={prefs.reduceMotion}
+                        onChange={(v) => setPref("reduceMotion", v)}
+                        label={t("settingsReducedMotion", language)}
+                      />
+                    }
+                  />
+                </div>
+              </section>
+
+              {account.role === "student" && (
+                <section className="st-card">
+                  <header className="st-card-head">
+                    <h3>{isFr ? "Barre de navigation mobile" : "Mobile bottom bar"}</h3>
+                    <p>{isFr ? "Le Tableau de bord reste toujours en position 1 à gauche. Choisis les 3 autres raccourcis." : "Dashboard stays locked in slot 1 on the left. Customize the remaining 3 shortcuts."}</p>
+                  </header>
+
+                  <div className="st-rows">
+                    <SettingRow
+                      icon="swap_horiz"
+                      title={isFr ? "Organisation automatique ou manuelle" : "Automatic or manual ordering"}
+                      hint={isFr ? "En automatique, les pages les plus visitées remontent toutes seules." : "In automatic mode, your most visited pages appear first."}
+                      control={
+                        <div className="st-seg">
+                          <button
+                            type="button"
+                            className={(prefs.navOrder ?? "frequent") === "frequent" ? "is-active" : ""}
+                            onClick={() => setPref("navOrder", "frequent")}
+                          >
+                            {isFr ? "Auto" : "Auto"}
+                          </button>
+                          <button
+                            type="button"
+                            className={(prefs.navOrder ?? "frequent") === "custom" ? "is-active" : ""}
+                            onClick={() => setPref("navOrder", "custom")}
+                          >
+                            {isFr ? "Manuel" : "Manual"}
+                          </button>
+                        </div>
+                      }
+                    />
+                  </div>
+
+                  <div className="st-dock-preview">
+                    <div className="st-dock-slot is-locked">
+                      <Sym>lock</Sym>
+                      <span>1. {isFr ? "Accueil" : "Home"}</span>
+                    </div>
+                    {[0, 1, 2].map((idx) => {
+                      const id = pinnedSlots[idx];
+                      const opt = NAV_OPTIONS.find((o) => o.id === id);
+                      return (
+                        <div key={idx} className={`st-dock-slot ${opt ? "is-filled" : ""}`}>
+                          <Sym>{opt ? opt.icon : "auto_awesome"}</Sym>
+                          <span>{idx + 2}. {opt ? t(opt.labelKey, language) : "Auto"}</span>
+                        </div>
+                      );
+                    })}
+                    <div className="st-dock-slot is-more">
+                      <Sym>expand_less</Sym>
+                      <span>{isFr ? "Plus" : "More"}</span>
+                    </div>
+                  </div>
+
+                  <div className="st-chip-grid">
+                    {NAV_OPTIONS.map((opt) => {
+                      const selected = pinnedSlots.includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`st-pick-chip ${selected ? "is-active" : ""}`}
+                          onClick={() => toggleNav(opt.id)}
+                        >
+                          <Sym>{opt.icon}</Sym>
+                          <span>{t(opt.labelKey, language)}</span>
+                          {selected && <i className="st-pick-num">{pinnedSlots.indexOf(opt.id) + 2}</i>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {section === "langue" && (
+            <section className="st-card">
+              <header className="st-card-head">
+                <h3>{isFr ? "Langue & prononciation" : "Language & audio"}</h3>
+                <p>{t("settingsLanguageSaved", language)}</p>
+              </header>
+              <div className="st-rows">
+                <SettingRow
+                  icon="language"
+                  title={t("settingsInterfaceLanguage", language)}
+                  hint={t("settingsLanguageHelp", language)}
+                  control={
+                    <div className="st-seg">
+                      <button type="button" className={language === "fr" ? "is-active" : ""} onClick={() => setPref("uiLang", "fr")}>
+                        {t("french", language)}
+                      </button>
+                      <button type="button" className={language === "en" ? "is-active" : ""} onClick={() => setPref("uiLang", "en")}>
+                        {t("english", language)}
+                      </button>
+                    </div>
+                  }
+                />
+                <SettingRow
+                  icon="speed"
+                  title={isFr ? "Vitesse de prononciation" : "Speech speed"}
+                  hint={isFr ? "Utilisée pour l’écoute dans le parcours de langues." : "Used for audio playback in language lessons."}
+                  control={
+                    <select
+                      className="st-select"
+                      value={String(prefs.audioRate ?? 0.95)}
+                      onChange={(e) => setPref("audioRate", Number(e.target.value))}
+                    >
+                      <option value="0.75">{isFr ? "Lente (0.75×)" : "Slow (0.75×)"}</option>
+                      <option value="0.95">{isFr ? "Normale (0.95×)" : "Normal (0.95×)"}</option>
+                      <option value="1.15">{isFr ? "Rapide (1.15×)" : "Fast (1.15×)"}</option>
+                    </select>
+                  }
+                />
+                <SettingRow
+                  icon="volume_up"
+                  title={isFr ? "Lecture audio automatique" : "Auto-play audio"}
+                  hint={isFr ? "Prononce automatiquement les nouveaux mots." : "Automatically speaks new words."}
+                  control={
+                    <Switch
+                      checked={Boolean(prefs.autoPlayAudio)}
+                      onChange={(v) => setPref("autoPlayAudio", v)}
+                      label={isFr ? "Lecture audio automatique" : "Auto-play audio"}
+                    />
+                  }
+                />
+              </div>
+            </section>
+          )}
+
+          {section === "notifications" && (
+            <section className="st-card">
+              <header className="st-card-head">
+                <h3>{t("settingsNotificationsTitle", language)}</h3>
+                <p>{t("settingsHintNotifications", language)}</p>
+              </header>
+              <div className="st-rows">
+                <SettingRow
+                  icon="volunteer_activism"
+                  title={t("settingsHelpNotifications", language)}
+                  hint={t("settingsHelpNotificationsHelp", language)}
+                  control={<Switch checked={prefs.notifyHelp} onChange={(v) => setPref("notifyHelp", v)} label={t("settingsHelpNotifications", language)} />}
+                />
+                <SettingRow
+                  icon="chat"
+                  title={t("settingsMessageNotifications", language)}
+                  hint={t("settingsMessageNotificationsHelp", language)}
+                  control={<Switch checked={prefs.notifyMessages} onChange={(v) => setPref("notifyMessages", v)} label={t("settingsMessageNotifications", language)} />}
+                />
+                <SettingRow
+                  icon="work_outline"
+                  title={t("settingsOfferNotifications", language)}
+                  hint={t("settingsOfferNotificationsHelp", language)}
+                  control={<Switch checked={prefs.notifyOffers} onChange={(v) => setPref("notifyOffers", v)} label={t("settingsOfferNotifications", language)} />}
+                />
+                <SettingRow
+                  icon="local_fire_department"
+                  title={isFr ? "Rappel série Langues" : "Language streak reminder"}
+                  hint={isFr ? "Te prévient pour garder ta série quotidienne." : "Reminds you to maintain your daily streak."}
+                  control={<Switch checked={prefs.notifyStreak ?? true} onChange={(v) => setPref("notifyStreak", v)} label={isFr ? "Rappel série Langues" : "Language streak reminder"} />}
+                />
+                <SettingRow
+                  icon="military_tech"
+                  title={t("settingsAchievementToasts", language)}
+                  hint={t("settingsProgressNotifications", language)}
+                  control={<Switch checked={prefs.achievementToasts} onChange={(v) => setPref("achievementToasts", v)} label={t("settingsAchievementToasts", language)} />}
+                />
+              </div>
+            </section>
+          )}
+
+          {section === "securite" && (
+            <section className="st-card">
+              <header className="st-card-head">
+                <h3>{t("settingsSecurityTitle", language)}</h3>
+                <p>{isFr ? "Protège ton compte en gardant un mot de passe unique et récent." : "Keep your account safe with a strong, unique password."}</p>
+              </header>
+              <div className="st-rows">
+                <SettingRow
+                  icon="verified_user"
+                  title={isFr ? "Adresse de connexion" : "Sign-in email"}
+                  hint={account.email}
+                  control={<span className="st-pill">{roleLabel}</span>}
+                />
+                <SettingRow
+                  icon="key"
+                  title={t("settingsResetPassword", language)}
+                  hint={isFr ? "Minimum 8 caractères recommandés." : "At least 8 characters recommended."}
+                  control={
+                    <Btn kind={showChangePassword ? "quiet" : "secondary"} onClick={() => setShowChangePassword((prev) => !prev)}>
+                      {showChangePassword ? (isFr ? "Fermer" : "Close") : (isFr ? "Modifier" : "Change")}
+                    </Btn>
+                  }
+                />
+              </div>
+
+              {showChangePassword && (
+                <form
+                  className="st-subform"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (savingPassword) return;
+                    if (!currentPassword) { notify(isFr ? "Entre ton mot de passe actuel." : "Enter your current password."); return; }
+                    const problem = passwordProblem(newPassword);
+                    if (problem) { notify(problem); return; }
+                    if (newPassword !== confirmPassword) { notify(t("settingsPasswordMismatch", language)); return; }
+                    setSavingPassword(true);
+                    void updateCurrentPassword(currentPassword, newPassword)
+                      .then(() => {
+                        notify(t("settingsPasswordUpdated", language));
+                        setShowChangePassword(false);
+                        setCurrentPassword("");
+                        setNewPassword("");
+                        setConfirmPassword("");
+                      })
+                      .catch((error: unknown) => {
+                        notify(toUserErrorMessage(error, language, "auth"));
+                      })
+                      .finally(() => setSavingPassword(false));
+                  }}
+                >
+                  <div className="st-form-grid">
+                    <Field label={isFr ? "Mot de passe actuel" : "Current password"}>
+                      <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+                    </Field>
+                    <Field label={t("settingsNewPassword", language)}>
+                      <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} />
+                    </Field>
+                    <Field label={t("settingsConfirmPassword", language)}>
+                      <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} />
+                    </Field>
+                  </div>
+                  <div className="st-form-foot">
+                    <Btn type="submit" kind="primary" disabled={savingPassword}>
+                      {savingPassword ? (isFr ? "Enregistrement…" : "Saving…") : t("settingsSavePassword", language)}
+                    </Btn>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
+
+          {section === "donnees" && (
+            <>
+              <section className="st-card">
+                <header className="st-card-head">
+                  <h3>{isFr ? "Confidentialité du profil" : "Profile privacy"}</h3>
+                </header>
+                <div className="st-rows">
+                  <SettingRow
+                    icon="visibility"
+                    title={t("settingsSharePresence", language)}
+                    hint={t("settingsSharePresenceHelp", language)}
+                    control={<Switch checked={prefs.sharePresence} onChange={(v) => setPref("sharePresence", v)} label={t("settingsSharePresence", language)} />}
+                  />
+                  <SettingRow
+                    icon="alternate_email"
+                    title={t("settingsShowEmail", language)}
+                    hint={t("settingsShowEmailHelp", language)}
+                    control={<Switch checked={prefs.showEmail} onChange={(v) => setPref("showEmail", v)} label={t("settingsShowEmail", language)} />}
+                  />
+                  <SettingRow
+                    icon="call"
+                    title={t("settingsShowPhone", language)}
+                    hint={t("settingsShowPhoneHelp", language)}
+                    control={<Switch checked={prefs.showPhone} onChange={(v) => setPref("showPhone", v)} label={t("settingsShowPhone", language)} />}
+                  />
+                </div>
+              </section>
+
+              <section className="st-card">
+                <header className="st-card-head">
+                  <h3>{t("settingsDataTitle", language)}</h3>
+                  <p>{t("settingsLocalStorage", language)}</p>
+                </header>
+                <div className="st-rows">
+                  <SettingRow
+                    icon="download"
+                    title={isFr ? "Exporter mes données" : "Export my data"}
+                    hint={isFr ? "Copie JSON de ton profil et de tes préférences." : "JSON copy of your profile and preferences."}
+                    control={<Btn kind="secondary" onClick={exportMyData}>{isFr ? "Exporter JSON" : "Export JSON"}</Btn>}
+                  />
+                  <SettingRow
+                    icon="restart_alt"
+                    title={isFr ? "Réinitialiser langues & compteurs" : "Reset local languages & counters"}
+                    hint={isFr ? "Efface uniquement les leçons et fréquences locales de cet appareil." : "Clears local language progress and nav frequencies on this device."}
+                    control={
+                      confirmResetLang ? (
+                        <div className="record-actions">
+                          <Btn kind="danger" onClick={resetLocalLang}>{isFr ? "Confirmer" : "Confirm"}</Btn>
+                          <Btn kind="quiet" onClick={() => setConfirmResetLang(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
+                        </div>
+                      ) : (
+                        <Btn kind="quiet" onClick={() => setConfirmResetLang(true)}>{isFr ? "Réinitialiser" : "Reset"}</Btn>
+                      )
+                    }
+                  />
+                </div>
+              </section>
+            </>
+          )}
+
+          {section === "apropos" && (
+            <section className="st-card st-about-card">
+              <div className="st-about-head">
+                <span className="st-about-logo"><SiteLogo /></span>
+                <div>
+                  <h2>Student World AI</h2>
+                  <p>{t("settingsAboutPlatform", language)}</p>
+                </div>
+                <span className="st-pill">v1.1.0</span>
+              </div>
+              <div className="st-rows">
+                <SettingRow icon="info" title={t("settingsVersion", language)} control={<strong className="tabular-nums">1.1.0</strong>} />
+                <SettingRow icon="copyright" title={t("settingsCopyright", language)} control={<span>© {new Date().getFullYear()} Student World AI</span>} />
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     </div>
-  </>);
+  );
 }
-void addLog;
-void addLog;

@@ -54,9 +54,19 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 function Glyph({ name }: { name: string }) {
   return <Sym>{name}</Sym>;
 }
-function Photo({ src, className, onFail }: { src: string | undefined; className: string; onFail: (s: string) => void }) {
+function Photo({ src, className, onFail, eager = false }: { src: string | undefined; className: string; onFail: (s: string) => void; eager?: boolean }) {
   if (!src) return null;
-  return <img className={className} src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => onFail(src)} />;
+  return (
+    <img
+      className={className}
+      src={src}
+      alt=""
+      loading={eager ? "eager" : "lazy"}
+      decoding={eager ? "sync" : "async"}
+      referrerPolicy="no-referrer"
+      onError={() => onFail(src)}
+    />
+  );
 }
 function Item({ icon, title, sub, k }: { icon: string; title: string; sub: string; k: number }) {
   return (
@@ -138,7 +148,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
     const prof = q(".lp-prof"), profBg = q(".lp-prof-bg"), st = q(".lp-st"), stFill = q(".lp-st-fill");
     if (!el || !hero || !stage || !head || !scene || !intro || !stm || !gal || !track || !top || !heroPhoto || !prof || !profBg || !st || !stFill) return;
     const all = <T extends HTMLElement>(sel: string) => Array.from(el.querySelectorAll<T>(sel));
-    const cards = all(".lp-card"), chaps = all(".lp-chap"), dots = all(".lp-dots i"), words = all(".lp-w"), fps = all(".lp-fp");
+    const cards = all(".lp-card"), chaps = all(".lp-chap"), dots = all(".lp-dots button"), words = all(".lp-w"), fps = all(".lp-fp");
     const steps = all(".lp-step"), stbgs = all(".lp-stbg");
     const shots = all(".lp-shot"), bds = all(".lp-bd"), gchips = all(".lp-gchip"), flips = all(".lp-flip");
     const galBg = q(".lp-gal-bg"), bubble = q(".lp-cursor"), endSec = q(".lp-end"), ctaL = q(".lp-cta-photo.l"), ctaR = q(".lp-cta-photo.r");
@@ -164,7 +174,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
 
     const frame = (t: number) => {
       const dt = Math.min(64, t - last); last = t;
-      const p = clamp(-hero.getBoundingClientRect().top / (hero.offsetHeight - innerHeight));
+      const p = clamp(-hero.getBoundingClientRect().top / Math.max(1, hero.offsetHeight - innerHeight));
       sp = reduce ? p : sp + (p - sp) * (1 - Math.pow(0.88, dt / 16.7));
       if (Math.abs(p - sp) < 0.0002) sp = p;
       sx += (mx - sx) * 0.07; sy += (my - sy) * 0.07;
@@ -173,24 +183,47 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       stage.style.setProperty("--mx", sx.toFixed(3));
       stage.style.setProperty("--my", sy.toFixed(3));
 
+      const isMobile = innerWidth <= 768;
       const s = clamp(innerWidth / 1200, 0.5, 1);
       const e = ease(seg(sp, 0.05, 0.2));
       const x = seg(sp, 0.2, 0.97) * (cards.length - 1);
       const ac = Math.round(x);
       const enter = seg(sp, 0.17, 0.26);
-      scene.style.transform = `rotateY(${sx * 9}deg) rotateX(${-sy * 6}deg)`;
-      heroPhoto.style.transform = `translate3d(${-sx * 30}px, ${-sy * 20}px, 0) scale(${1 + ease(seg(sp, 0, 0.7)) * 0.16}) rotate(${ease(seg(sp, 0, 1)) * -2}deg)`;
+      scene.style.transform = isMobile
+        ? `rotateY(${sx * 10 + Math.sin(x * Math.PI) * 3}deg) rotateX(${-sy * 7}deg)`
+        : `rotateY(${sx * 9}deg) rotateX(${-sy * 6}deg)`;
+      heroPhoto.style.transform = isMobile
+        ? `scale(${1 + ease(seg(sp, 0, 0.8)) * 0.14}) rotate(${ease(seg(sp, 0, 1)) * -1.8}deg)`
+        : `translate3d(${-sx * 30}px, ${-sy * 20}px, 0) scale(${1 + ease(seg(sp, 0, 0.7)) * 0.16}) rotate(${ease(seg(sp, 0, 1)) * -2}deg)`;
       bds.forEach((b, i) => {
         const v = 1 - clamp(Math.abs(x - i) * 1.3);
         b.style.opacity = String(i === 0 ? Math.max(v, 1 - e) : v * e);
       });
       gchips.forEach((c) => {
         const d = Number(c.dataset.d ?? 1);
-        c.style.transform = `translate3d(${-sx * 55 * d}px, ${-sy * 38 * d - ease(seg(sp, 0, 0.4)) * 40 * d}px, 0)`;
+        c.style.transform = isMobile
+          ? `translate3d(${-sx * 24 * d}px, ${-ease(seg(sp, 0, 0.4)) * 22 * d}px, 0)`
+          : `translate3d(${-sx * 55 * d}px, ${-sy * 38 * d - ease(seg(sp, 0, 0.4)) * 40 * d}px, 0)`;
         c.style.opacity = String(1 - seg(sp, 0.72, 0.95));
       });
       cards.forEach((card, i) => {
         const d = clamp(x - i, -1.6, 1.6), a = Math.abs(d), m = Math.min(a, 1);
+        if (isMobile) {
+          // Mobile : vraie animation 3D éventail + rotation calibrée pour l'écran téléphone
+          const tx = lerp(i * 10 - 12, -d * 210 * s, e);
+          const ty = lerp(-i * 6, a * 18, e);
+          const tz = lerp(-i * 22, 70 - a * 190, e);
+          const ry = lerp(-15, d * 24, e);
+          const rx = lerp(6, 0, e);
+          const sc = lerp(0.93, 1.0 - m * 0.14, e);
+          card.style.transform = `translate(-50%,-50%) translate3d(${tx}px,${ty}px,${tz}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`;
+          card.style.opacity = String(lerp(i === 0 ? 1 : 0.78, 1 - m * 0.65, e));
+          card.style.zIndex = String(i === ac ? 4 : 3 - Math.round(a));
+          card.style.setProperty("--gx", `${50 + sx * 80}%`);
+          card.style.setProperty("--gy", `${40 + sy * 80}%`);
+          card.classList.toggle("on", i === ac && e > 0.6 && enter > 0.45);
+          return;
+        }
         const tx = lerp(i * 16 * s - 20, -d * 300 * s, e);
         const ty = lerp(-i * 12, a * 26, e);
         const tz = lerp(-i * 30, 130 - a * 260, e);
@@ -199,12 +232,14 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
         const sc = lerp(0.92, 1.05 - m * 0.14, e);
         card.style.transform = `translate(-50%,-50%) translate3d(${tx}px,${ty}px,${tz}px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${sc})`;
         card.style.opacity = String(lerp(1, 1 - m * 0.55, e));
+        card.style.zIndex = "";
         card.style.setProperty("--gx", `${50 + sx * 90}%`);
         card.style.setProperty("--gy", `${40 + sy * 90}%`);
         card.classList.toggle("on", i === ac && e > 0.7 && enter > 0.5);
       });
       const fl = ease(seg(sp, 0, 0.22)), fo = 1 - seg(sp, 0.13, 0.24);
       fps.forEach((f) => {
+        if (isMobile) { f.style.visibility = "hidden"; return; }
         const X = Number(f.dataset.x ?? 0), Y = Number(f.dataset.y ?? 0), D = Number(f.dataset.d ?? 1);
         f.style.transform = `translate3d(calc(${X * fl * 46}vw + ${-sx * 36 * D}px), calc(${Y * fl * 40}vh + ${-sy * 24 * D}px), 0) scale(${1 + fl * fl * 1.5 * D}) rotate(${fl * X * 8}deg) skewY(${skew * 0.6}deg)`;
         f.style.filter = `blur(${fl * fl * 5 * D}px)`;
@@ -213,14 +248,14 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       });
       const a = seg(sp, 0.05, 0.17);
       intro.style.opacity = String(1 - a);
-      intro.style.transform = `translateY(${-a * 50}px)`;
-      intro.style.filter = `blur(${a * 10}px)`;
+      intro.style.transform = `translateY(${-a * (isMobile ? 28 : 50)}px)`;
+      intro.style.filter = isMobile ? "none" : `blur(${a * 10}px)`;
       intro.style.pointerEvents = a < 0.6 ? "auto" : "none";
       chaps.forEach((c, i) => {
-        const d = x - i, v = (1 - clamp(Math.abs(d) * 1.7)) * enter;
+        const d = x - i, v = (1 - clamp(Math.abs(d) * (isMobile ? 2.0 : 1.7))) * enter;
         c.style.opacity = String(v);
-        c.style.transform = `translateY(${-d * 60}px)`;
-        c.style.filter = `blur(${(1 - v) * 8}px)`;
+        c.style.transform = `translateY(${-d * (isMobile ? 28 : 60)}px)`;
+        c.style.filter = isMobile ? "none" : `blur(${(1 - v) * 8}px)`;
         c.style.pointerEvents = v > 0.5 ? "auto" : "none";
       });
       dots.forEach((d, i) => d.classList.toggle("on", i === ac && enter > 0.5));
@@ -229,7 +264,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
       const k = clamp((innerHeight * 0.85 - sr.top) / (sr.height + innerHeight * 0.3));
       words.forEach((w, i) => { const on = k * words.length * 1.15 > i; w.style.opacity = on ? "1" : "0.16"; w.classList.toggle("lit", on); });
 
-      const gp = clamp(-gal.getBoundingClientRect().top / (gal.offsetHeight - innerHeight));
+      const gp = clamp(-gal.getBoundingClientRect().top / Math.max(1, gal.offsetHeight - innerHeight));
       const maxX = Math.max(0, track.scrollWidth - innerWidth + innerWidth * 0.12);
       track.style.transform = `translate3d(${-gp * maxX}px,0,0)`;
       const rects = shots.map((n) => n.getBoundingClientRect());
@@ -237,30 +272,58 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
         const r = rects[i];
         if (!r) return;
         const off = (r.left + r.width / 2 - innerWidth / 2) / innerWidth;
-        n.style.transform = `skewX(${-skew}deg) rotate(${-off * 5}deg) translateY(${Math.abs(off) * 22}px) scale(${1 - Math.min(Math.abs(off), 1.2) * 0.07})`;
+        n.style.transform = isMobile
+          ? `rotate(${-off * 4}deg) translateY(${Math.abs(off) * 14}px) scale(${1 - Math.min(Math.abs(off), 1.1) * 0.06})`
+          : `skewX(${-skew}deg) rotate(${-off * 5}deg) translateY(${Math.abs(off) * 22}px) scale(${1 - Math.min(Math.abs(off), 1.2) * 0.07})`;
         const im = n.querySelector<HTMLElement>("img");
-        if (im) im.style.transform = `translate3d(${-off * 70}px,0,0) scale(1.22)`;
+        if (im) im.style.transform = isMobile ? `translate3d(${-off * 46}px,0,0) scale(1.18)` : `translate3d(${-off * 70}px,0,0) scale(1.22)`;
       });
       if (galBg) galBg.style.transform = `translate3d(${lerp(14, -46, gp)}vw,-50%,0)`;
 
-      // étapes : les cartes de verre se déplient l'une après l'autre
-      const sp2 = clamp(-st.getBoundingClientRect().top / (st.offsetHeight - innerHeight));
-      stFill.style.transform = `scaleX(${seg(sp2, 0.08, 0.92)})`;
-      steps.forEach((n, i) => {
-        const kk = ease(seg(sp2, 0.06 + i * 0.26, 0.34 + i * 0.26));
-        n.style.opacity = String(kk);
-        n.style.transform = `perspective(1300px) translate3d(0, ${(1 - kk) * 90}px, 0) rotateX(${(1 - kk) * 38}deg) scale(${0.9 + kk * 0.1})`;
-      });
-      const stIdx = Math.min(steps.length - 1, Math.floor(sp2 * steps.length * 0.999));
-      stbgs.forEach((b, i) => { b.style.opacity = i === stIdx ? "1" : "0"; });
-      // profils : les cartes de verre se retournent l'une après l'autre
-      const pp = clamp(-prof.getBoundingClientRect().top / (prof.offsetHeight - innerHeight));
-      profBg.style.transform = `scale(${1.08 + pp * 0.16}) translate3d(${-sx * 20}px, ${-sy * 14}px, 0)`;
-      flips.forEach((f, i) => {
-        const kk = ease(seg(pp, 0.04 + i * 0.2, 0.36 + i * 0.2));
-        f.style.transform = `perspective(1400px) rotateY(${(1 - kk) * 180}deg) translateY(${(1 - kk) * 50}px) translateZ(${kk * 20}px)`;
-        f.style.opacity = String(clamp(kk * 4));
-      });
+      // étapes & profils : vraie interaction 3D au scroll sur mobile sans superposition
+      if (isMobile) {
+        const sr2 = st.getBoundingClientRect();
+        const sp2m = clamp((innerHeight * 0.65 - sr2.top) / Math.max(1, sr2.height - innerHeight * 0.25));
+        stFill.style.transform = `scaleY(${seg(sp2m, 0.04, 0.94)})`;
+        let activeSt = 0;
+        let bestDist = Infinity;
+        steps.forEach((n, i) => {
+          const r = n.getBoundingClientRect();
+          const dist = Math.abs(r.top + r.height / 2 - innerHeight * 0.5);
+          if (dist < bestDist) { bestDist = dist; activeSt = i; }
+          const kk = reduce ? 1 : ease(clamp((innerHeight * 0.94 - r.top) / (innerHeight * 0.48)));
+          n.style.opacity = String(0.18 + kk * 0.82);
+          n.style.transform = `perspective(1200px) translate3d(0, ${(1 - kk) * 56}px, 0) rotateX(${(1 - kk) * 34}deg) scale(${0.92 + kk * 0.08})`;
+        });
+        stbgs.forEach((b, i) => { b.style.opacity = i === activeSt ? "1" : "0"; });
+
+        const pr = prof.getBoundingClientRect();
+        const ppm = clamp((innerHeight * 0.8 - pr.top) / Math.max(1, pr.height + innerHeight * 0.2));
+        profBg.style.transform = `scale(${1.06 + ppm * 0.16})`;
+        flips.forEach((f) => {
+          const r = f.getBoundingClientRect();
+          const kk = reduce ? 1 : ease(clamp((innerHeight * 0.96 - r.top) / (innerHeight * 0.54)));
+          f.style.transform = `perspective(1300px) rotateY(${(1 - kk) * 180}deg) translateY(${(1 - kk) * 42}px) translateZ(${kk * 12}px)`;
+          f.style.opacity = String(clamp(kk * 3.2));
+        });
+      } else {
+        const sp2 = clamp(-st.getBoundingClientRect().top / Math.max(1, st.offsetHeight - innerHeight));
+        stFill.style.transform = `scaleX(${seg(sp2, 0.08, 0.92)})`;
+        steps.forEach((n, i) => {
+          const kk = ease(seg(sp2, 0.06 + i * 0.26, 0.34 + i * 0.26));
+          n.style.opacity = String(kk);
+          n.style.transform = `perspective(1300px) translate3d(0, ${(1 - kk) * 90}px, 0) rotateX(${(1 - kk) * 38}deg) scale(${0.9 + kk * 0.1})`;
+        });
+        const stIdx = Math.min(steps.length - 1, Math.floor(sp2 * steps.length * 0.999));
+        stbgs.forEach((b, i) => { b.style.opacity = i === stIdx ? "1" : "0"; });
+        const pp = clamp(-prof.getBoundingClientRect().top / Math.max(1, prof.offsetHeight - innerHeight));
+        profBg.style.transform = `scale(${1.08 + pp * 0.16}) translate3d(${-sx * 20}px, ${-sy * 14}px, 0)`;
+        flips.forEach((f, i) => {
+          const kk = ease(seg(pp, 0.04 + i * 0.2, 0.36 + i * 0.2));
+          f.style.transform = `perspective(1400px) rotateY(${(1 - kk) * 180}deg) translateY(${(1 - kk) * 50}px) translateZ(${kk * 20}px)`;
+          f.style.opacity = String(clamp(kk * 4));
+        });
+      }
 
       if (bubble) {
         cx += (px0 - cx) * 0.16; cy += (py0 - cy) * 0.16;
@@ -287,6 +350,17 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
   const goTo = (id: string) => (event: { preventDefault: () => void }) => {
     event.preventDefault();
     document.getElementById(id)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  const jumpToChapter = (index: number) => {
+    const hero = root.current?.querySelector<HTMLElement>(".lp-hero");
+    if (!hero) return;
+    const progress = 0.2 + (index / Math.max(1, chapters.length - 1)) * 0.77;
+    const maxScroll = Math.max(0, hero.offsetHeight - innerHeight);
+    const targetTop = hero.getBoundingClientRect().top + scrollY + progress * maxScroll;
+    window.scrollTo({
+      top: targetTop,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   };
 
   return (
@@ -319,7 +393,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           {[0, 1, 2, 3].map((i) => {
             const f = [{ cls: "fp1", x: 0.9, y: -0.7, d: 1.2 }, { cls: "fp2", x: 0.7, y: 0.8, d: 1.7 }, { cls: "fp3", x: -0.3, y: -0.9, d: 0.9 }, { cls: "fp4", x: 1, y: 0.2, d: 1.4 }][i];
             if (!f) return null;
-            return <div className={`lp-fp ${f.cls}`} key={f.cls} data-x={f.x} data-y={f.y} data-d={f.d} aria-hidden="true"><Photo className="" src={pick(4 + i)} onFail={fail} /></div>;
+            return <div className={`lp-fp ${f.cls}`} key={f.cls} data-x={f.x} data-y={f.y} data-d={f.d} aria-hidden="true"><Photo className="" src={pick(4 + i)} onFail={fail} eager /></div>;
           })}
           <div className="lp-copy">
             <div className="lp-intro">
@@ -344,31 +418,35 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
               </div>
             ))}
           </div>
-          <div className="lp-3d" aria-hidden="true">
-            <div className="lp-hero-photo">
-              {[0, 1, 2, 3].map((i) => <Photo key={i} className="lp-bd" src={chapterPhoto(chapters[i]?.id ?? "") ?? pick(i)} onFail={fail} />)}
+          <div className="lp-3d">
+            <div className="lp-hero-photo" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => <Photo key={i} className="lp-bd" src={chapterPhoto(chapters[i]?.id ?? "") ?? pick(i)} onFail={fail} eager />)}
               <div className="lp-hero-tint" />
             </div>
-            <div className="lp-floor" />
+            <div className="lp-floor" aria-hidden="true" />
             <div className="lp-scene">
-              {chapters.map((c) => (
-                <div className="lp-card" key={c.id}>
+              {chapters.map((c, i) => (
+                <div className="lp-card" key={c.id} role="button" tabIndex={0} aria-label={c.short} onClick={() => jumpToChapter(i)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); jumpToChapter(i); } }}>
                   <div className="lp-card-head"><span className="lp-ico"><Glyph name={c.icon} /></span><strong>{c.short}</strong></div>
                   <CardFace id={c.id} language={language} />
                 </div>
               ))}
             </div>
-            <div className="lp-gchip g1" data-d="1.2"><Glyph name="verified" />{t("lp_official_source_chip", language)}</div>
-            <div className="lp-gchip g2" data-d="0.8"><Glyph name="devices" />{t("lp_light_mobile", language)}</div>
-            <div className="lp-gchip g3" data-d="1.5"><Glyph name="language" />{t("lp_all_countries", language)}</div>
+            <div className="lp-gchip g1" data-d="1.2" aria-hidden="true"><Glyph name="verified" />{t("lp_official_source_chip", language)}</div>
+            <div className="lp-gchip g2" data-d="0.8" aria-hidden="true"><Glyph name="devices" />{t("lp_light_mobile", language)}</div>
+            <div className="lp-gchip g3" data-d="1.5" aria-hidden="true"><Glyph name="language" />{t("lp_all_countries", language)}</div>
           </div>
-          <div className="lp-dots" aria-hidden="true"><i /><i /><i /><i /></div>
+          <div className="lp-dots" role="tablist" aria-label={t("lp_features", language)}>
+            {chapters.map((c, i) => (
+              <button key={c.id} type="button" role="tab" aria-label={c.short} onClick={() => jumpToChapter(i)} />
+            ))}
+          </div>
         </div>
       </section>
 
       <section className="lp-stm-wrap">
         <p className="eyebrow lp-rv">{t("lp_semester", language)}</p>
-        <h2 className="lp-stm" aria-label={statement.join(" ")}>{statement.map((w, i) => <span className={`lp-w${/^(étudier|study|entreprendre|build|s’entraider|support)$/i.test(w) ? " em" : ""}`} key={i}>{w}</span>)}</h2>
+        <h2 className="lp-stm" aria-label={statement.join(" ")}>{statement.map((w, i) => <span className={`lp-w${/^(étudier|study|entreprendre|build|s[’']entraider|support)$/i.test(w.replace(/[,.;:!?]+$/g, "")) ? " em" : ""}`} key={i}>{w}</span>)}</h2>
       </section>
 
       <section className="lp-gal">
@@ -390,7 +468,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
 
       <section className="lp-st" id="etapes">
         <div className="lp-st-stage">
-          <div className="lp-st-photo">{[0, 1, 2].map((i) => <Photo key={i} className="lp-stbg" src={pick(12 + i)} onFail={fail} />)}<div className="lp-st-tint" /></div>
+          <div className="lp-st-photo">{[0, 1, 2].map((i) => <Photo key={i} className="lp-stbg" src={pick(12 + i)} onFail={fail} eager={i === 0} />)}<div className="lp-st-tint" /></div>
           <div className="lp-st-head"><p className="eyebrow">{t("lp_how_it_works", language)}</p><h2>{t("lp_three_steps", language)}</h2></div>
           <div className="lp-st-body">
             <div className="lp-st-line" aria-hidden="true"><i className="lp-st-fill" /></div>
@@ -404,7 +482,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
 
       <section className="lp-prof" id="profils">
         <div className="lp-prof-stage">
-          <div className="lp-prof-photo"><Photo className="lp-prof-bg" src={pick(2)} onFail={fail} /><div className="lp-prof-tint" /></div>
+          <div className="lp-prof-photo"><Photo className="lp-prof-bg" src={pick(2)} onFail={fail} eager /><div className="lp-prof-tint" /></div>
           <div className="lp-prof-head"><p className="eyebrow">{t("lp_profiles", language)}</p><h2>{t("lp_three_experiences", language)}</h2></div>
           <div className="lp-flips">
             {profiles.map((pf) => (

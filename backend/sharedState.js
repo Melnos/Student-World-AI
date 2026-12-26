@@ -157,7 +157,10 @@ function prepareSharedChanges(previous, incoming, auth) {
     canDelete: (item) => isAdmin || item.ownerId === uid
   });
   changes.verified = mergeScopedCollection(previous, incoming.verified, "verified", auth, {
-    canRead: () => true, canCreate: () => isAdmin, canUpdate: () => isAdmin, canDelete: () => isAdmin
+    canRead: () => true,
+    canCreate: () => isAdmin,
+    canUpdate: () => isAdmin,
+    canDelete: (item) => isAdmin || (role === "organization" && item.ownerId === uid)
   });
   changes.library = mergeScopedCollection(previous, incoming.library, "library", auth, {
     canRead: () => true,
@@ -197,8 +200,37 @@ function prepareSharedChanges(previous, incoming, auth) {
           old.createdBy !== next.createdBy || !sameValue(old.memberIds, next.memberIds)) return false;
       const oldMessages = new Map((old.messages || []).map((message) => [message.id, message]));
       const nextMessages = new Map((next.messages || []).map((message) => [message.id, message]));
-      if (nextMessages.size < oldMessages.size) return false;
-      for (const [id, message] of oldMessages) if (!sameValue(message, nextMessages.get(id))) return false;
+      for (const [id, message] of oldMessages) {
+        const updated = nextMessages.get(id);
+        if (!updated) {
+          if (message.authorId !== uid) return false;
+          continue;
+        }
+        if (sameValue(message, updated)) continue;
+        if (message.authorId === uid) {
+          if (updated.authorId !== message.authorId || updated.at !== message.at) return false;
+          continue;
+        }
+        if (message.viewOnce || message.attachment?.viewOnce) {
+          const oldViewed = Array.isArray(message.viewedBy) ? message.viewedBy : [];
+          const nextViewed = Array.isArray(updated.viewedBy) ? updated.viewedBy : [];
+          const addedOnlySelf =
+            oldViewed.every((id) => nextViewed.includes(id)) &&
+            nextViewed.every((id) => id === uid || oldViewed.includes(id));
+          const oldAtt = message.attachment ? { ...message.attachment, expiresAt: "" } : undefined;
+          const nextAtt = updated.attachment ? { ...updated.attachment, expiresAt: "" } : undefined;
+          if (
+            addedOnlySelf &&
+            sameValue(
+              { ...message, viewedBy: [], attachment: oldAtt },
+              { ...updated, viewedBy: [], attachment: nextAtt },
+            )
+          ) {
+            continue;
+          }
+        }
+        return false;
+      }
       for (const [id, message] of nextMessages) if (!oldMessages.has(id) && message.authorId !== uid) return false;
       const oldReads = old.reads || {};
       const nextReads = next.reads || {};

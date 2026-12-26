@@ -42,7 +42,6 @@ export type NewPageId =
   | "admin-parametres"
   | "admin-administrateurs"
   | "admin-outils"
-  | "messages"
   | "organisation-tableau"
   | "chat"
   | "apprentissage-langues"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import logoUrl from "./assets/logo.png";
 
 export function Sym({ children }: { children: string }) {
   return <span className="glyph material-symbols-outlined icon-mark" aria-hidden="true">{children}</span>;
@@ -38,13 +39,14 @@ export function Stat({ label, value, icon, detail }: { label: string; value: num
 export function SiteLogo({ size = 40 }: { size?: number }) {
   return (
     <img
-      src="/src/assets/logo.png"
+      src={logoUrl}
       alt="Student World AI"
+      className="site-logo-img"
       style={{
         height: `${size}px`,
         width: "auto",
-        display: "inline-block",
-        verticalAlign: "middle",
+        maxWidth: `${size}px`,
+        display: "block",
         objectFit: "contain",
       }}
     />
@@ -88,4 +90,12 @@ export function download(name: string, content: string, mime: string): void {
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+export function safeHttpUrl(raw: string): string | undefined {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
 }

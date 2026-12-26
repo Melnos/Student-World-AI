@@ -1,0 +1,8 @@
+{
+  "name": "Student World AI",
+  "description": "Student World AI accompagne les étudiants dans leurs études, leurs candidatures et l'entraide.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -309,10 +309,10 @@
   "authResendFailed": "Impossible de renvoyer le lien.",
   "authResetEmailSent": "Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé.",
   "authResetSendFailed": "Impossible d’envoyer le lien de réinitialisation.",
-  "authProviderNotConfigured": "Le fournisseur {provider} n’est pas encore configuré dans Firebase Authentication.",
-  "authProviderEmailMissing": "Le fournisseur n’a pas communiqué d’adresse e-mail.",
-  "authProfileProvisionFailed": "Firebase n’a pas créé le profil du compte.",
-  "authProviderLoginFailed": "Connexion {provider} impossible.",
+  "authProviderNotConfigured": "La connexion avec {provider} n’est pas disponible pour le moment.",
+  "authProviderEmailMissing": "Impossible de récupérer votre adresse e-mail depuis ce compte.",
+  "authProfileProvisionFailed": "Un problème est survenu lors de la création de votre profil. Actualisez la page et réessayez.",
+  "authProviderLoginFailed": "Impossible de se connecter avec {provider} pour le moment. Réessayez.",
   "authOrEmail": "ou avec une adresse e-mail",
   "authLoginTitle": "Connexion",
   "authWelcomeBack": "Content de te revoir.",
@@ -506,7 +506,7 @@
   "libraryLegacyTransferFailed": "Le transfert d’un ancien document a échoué.",
   "libraryChooseFile": "Choisis un fichier à déposer.",
   "libraryFileTooLarge": "Le fichier dépasse 30 Mo.",
-  "libraryUploadFailed": "Supabase Storage n’a pas pu enregistrer le fichier.",
+  "libraryUploadFailed": "Impossible d’enregistrer ce document pour le moment. Vérifiez votre connexion et réessayez.",
   "libraryDocumentDeposited": "Document déposé. Merci !",
   "libraryCategoryExists": "Cette catégorie existe déjà.",
   "libraryCategoryCreated": "Catégorie « {name} » créée.",
@@ -693,4 +693,6 @@
   "settingsSectionAbout": "À propos"
   ,"studyGroups": "Groupes d’étude"
   ,"organizationSpace": "Espace organisation"
+  ,"mostVisited": "Les plus visitées"
+  ,"recruitment": "Recrutement"
 }
