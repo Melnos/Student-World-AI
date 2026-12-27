@@ -4,3 +4,20 @@ dist/
 backend/.env
 .env
 functions/.env.*
+
+# Local platform, cache, and scratch files
+.aistudio/
+.firebase/
+.git-rewrite/
+public/assets/aistudio/
+student-world-ai-audit/
+student-world-ai-audit-v2/
+body.json
+capture-all.py
+capture-complete.py
+capture-v2.py
+create-reports.py
+screenshot-audit.py
+simple-test.py
+test-screenshot.py
+start-server.ps1

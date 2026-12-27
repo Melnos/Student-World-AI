@@ -14,7 +14,7 @@ import type {
 import { emptyAppData, loadAppData, saveAppData } from "./storage";
 import { FAMILIES as fields } from "./families";
 import type { Prefs } from "./accounts";
-import { PUBLIC_PAGES, addLog, canAccess, homePage, loadShared, prefsOf, saveShared, unreadCount, watchShared, emptyShared } from "./accounts";
+import { PUBLIC_PAGES, addLog, canAccess, homePage, isDeadlineExpired, loadShared, prefsOf, saveShared, unreadCount, watchShared, emptyShared } from "./accounts";
 import type { ReceivedApplication, Report, Shared } from "./accounts";
 import type { AuthCtx, AuthView } from "./AuthScreens";
 import type { SpaceProps } from "./OrgSpace";
@@ -462,7 +462,7 @@ function Field({
   );
 }
 
-function LandingPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
+function LandingPage({ onNavigate }: { onNavigate: (page: PageId, contextId?: string) => void }) {
   return <ScrollLanding onNavigate={onNavigate} />;
 }
 
@@ -649,10 +649,12 @@ function OpportunitiesPage({
   const [showForm, setShowForm] = useState(false);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("Tous");
-  const proposals = data.opportunityProposals.filter((item) =>
+  const activeProposals = data.opportunityProposals.filter((item) => !isDeadlineExpired(item.deadline));
+  const activeVerified = data.verifiedOpportunities.filter((item) => !isDeadlineExpired(item.deadline));
+  const proposals = activeProposals.filter((item) =>
     `${item.title} ${item.organizer} ${item.country} ${item.field}`.toLocaleLowerCase("fr").includes(query.toLocaleLowerCase("fr")),
   );
-  const verified = data.verifiedOpportunities.filter((item) =>
+  const verified = activeVerified.filter((item) =>
     (kind === "Tous" || (item.kind ?? "Opportunité") === kind) &&
     `${item.title} ${item.organizer} ${item.country} ${item.field}`.toLocaleLowerCase("fr").includes(query.toLocaleLowerCase("fr")),
   );
@@ -665,6 +667,11 @@ function OpportunitiesPage({
       notify("Indique un lien officiel valide commençant par http:// ou https://.");
       return;
     }
+    const deadline = String(form.get("deadline") ?? "");
+    if (deadline && isDeadlineExpired(deadline)) {
+      notify("La date limite ne peut pas être déjà dépassée.");
+      return;
+    }
     const proposal: OpportunityProposal = {
       id: makeId(),
       ownerId,
@@ -672,7 +679,7 @@ function OpportunitiesPage({
       organizer: String(form.get("organizer") ?? "").trim(),
       country: String(form.get("country") ?? "").trim(),
       field: String(form.get("field") ?? "Tous domaines"),
-      deadline: String(form.get("deadline") ?? ""),
+      deadline,
       officialUrl,
       notes: String(form.get("notes") ?? "").trim(),
       submittedAt: localDate(),
@@ -686,11 +693,11 @@ function OpportunitiesPage({
   return (
     <>
       <PageHeading title="Opportunités" description="Bourses, stages, emplois, formations, programmes et concours : tout ce qui peut faire avancer ton parcours." action={<ActionButton onClick={() => setShowForm(true)}>＋ Proposer une offre</ActionButton>} />
-      <div className="notice notice-info"><Icon>ⓘ</Icon><span>Les offres publiées doivent être vérifiées et renvoyer vers une source officielle. Aucune bourse fictive n’est affichée.</span></div>
+      <div className="notice notice-info"><Icon>ⓘ</Icon><span>Les offres publiées sont vérifiées et renvoient vers une source officielle. Les offres expirées sont automatiquement retirées du fil.</span></div>
       <section className="card">
         <div className="section-title-row">
           <div><p className="eyebrow">Répertoire</p><h2>Offres vérifiées</h2></div>
-          <span className="count-chip">{data.verifiedOpportunities.length} offre{data.verifiedOpportunities.length === 1 ? "" : "s"} vérifiée{data.verifiedOpportunities.length === 1 ? "" : "s"}</span>
+          <span className="count-chip">{activeVerified.length} offre{activeVerified.length === 1 ? "" : "s"} active{activeVerified.length === 1 ? "" : "s"}</span>
         </div>
         <label className="search-field">
           <Icon>search</Icon>
@@ -699,10 +706,10 @@ function OpportunitiesPage({
         <div className="filter-row" role="group" aria-label="Type d’opportunité">{["Tous", "Bourse", "Stage", "Emploi", "Formation", "Concours", "Programme", "Appel à candidatures"].map((k) => <button key={k} type="button" className={`chip-button ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>{k}</button>)}</div>
         {verified.length ? <div className="record-list">{verified.map((item) => <article className="record-card" key={item.id}>
           <span className="record-icon"><Icon>verified</Icon></span><div className="record-details"><h3>{item.title}</h3><p>{item.organizer} · {item.country} · {item.field}</p><small>Échéance : {formatDate(item.deadline)} · Source confirmée</small></div><button className="button button-secondary" type="button" onClick={() => onOpenOpportunity(item)}>Voir le détail →</button>
-        </article>)}</div> : <EmptyState icon="◎" title="Le répertoire vérifié est en préparation" description="Aucune offre n’est encore confirmée. Seules les propositions contrôlées depuis une source officielle seront publiées." />}
+        </article>)}</div> : <EmptyState icon="◎" title="Aucune offre active pour le moment" description="Seules les opportunités en cours et confirmées depuis une source officielle sont affichées." />}
       </section>
       <section className="card">
-        <div className="section-title-row"><div><p className="eyebrow">À contrôler</p><h2>Propositions d’opportunités</h2></div><span className="count-chip">{data.opportunityProposals.length}</span></div>
+        <div className="section-title-row"><div><p className="eyebrow">À contrôler</p><h2>Propositions d’opportunités</h2></div><span className="count-chip">{activeProposals.length}</span></div>
         {proposals.length ? (
           <div className="record-list">
             {proposals.map((item) => {
@@ -766,20 +773,21 @@ function ContestsPage({
     notify("Concours ajouté à ton calendrier.");
   }
 
+  const activeContests = data.contests.filter((c) => !isDeadlineExpired(c.date));
   return (
     <>
       {!embedded && <PageHeading title="Concours & compétitions" description={pageCopy.concours.description} action={<ActionButton onClick={() => setShowForm(true)}>＋ Ajouter un concours</ActionButton>} />}
       <div className="notice notice-info"><Icon>ⓘ</Icon><span>Ajoute uniquement des événements dont tu peux vérifier l’organisateur et la source officielle.</span></div>
       <section className="card">
-        <div className="section-title-row"><div><p className="eyebrow">À venir</p><h2>Les rendez-vous qui t’inspirent</h2></div><span className="count-chip">{data.contests.length} concours</span></div>
-        {data.contests.length ? <div className="record-list">
-          {[...data.contests].sort((a, b) => a.date.localeCompare(b.date)).map((contest) => {
+        <div className="section-title-row"><div><p className="eyebrow">À venir</p><h2>Les rendez-vous qui t’inspirent</h2></div><span className="count-chip">{activeContests.length} concours</span></div>
+        {activeContests.length ? <div className="record-list">
+          {[...activeContests].sort((a, b) => a.date.localeCompare(b.date)).map((contest) => {
             const safeUrl = safeHttpUrl(contest.officialUrl);
             return <article className="record-card" key={contest.id}>
               <span className="record-icon icon-warm"><Icon>◇</Icon></span><div className="record-details"><h3>{contest.title}</h3><p>{contest.organizer} · {contest.field}</p><small>{formatDate(contest.date)}{safeUrl ? <> · <a href={safeUrl} target="_blank" rel="noreferrer">Site officiel ↗</a></> : null}</small></div>
             </article>;
           })}
-        </div> : <EmptyState icon="◇" title="Aucun concours enregistré" description="Ajoute un concours avec son organisateur, sa date et son lien officiel pour le suivre." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Ajouter un concours</ActionButton>} />}
+        </div> : <EmptyState icon="◇" title="Aucun concours à venir" description="Ajoute un concours avec son organisateur, sa date et son lien officiel pour le suivre." action={<ActionButton kind="secondary" onClick={() => setShowForm(true)}>Ajouter un concours</ActionButton>} />}
       </section>
       {showForm && <ModalForm title="Ajouter un concours" onClose={() => setShowForm(false)} onSubmit={addContest} submitLabel="Ajouter au calendrier">
         <Field label="Nom du concours"><input name="title" required maxLength={120} /></Field>
@@ -1269,7 +1277,7 @@ function App() {
   if (!profile) return null;
   const titleKey = pageTitleKeys[page];
   const copyTitle = titleKey ? t(titleKey, language) : ROLE_TITLES[page] ?? "";
-  const selectedOffer = data.verifiedOpportunities.find((item) => item.id === context) ?? null;
+  const selectedOffer = data.verifiedOpportunities.find((item) => item.id === context && !isDeadlineExpired(item.deadline)) ?? null;
   const applications = data.applications.length;
 
   return (

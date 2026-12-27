@@ -231,8 +231,8 @@ export default function LearningPage({
             {lesson.vocab.map((v) => (
               <button key={v.target} type="button" className="duo-vocab-card" onClick={() => speak(v.target)}>
                 <div>
-                  <strong>{v.target}</strong>
-                  {v.phonetic && <span className="duo-phonetic">{v.phonetic}</span>}
+                  <strong lang={lang.speechLang} translate="no">{v.target}</strong>
+                  {v.phonetic && <span className="duo-phonetic" translate="no">{v.phonetic}</span>}
                   <small>{v.translation}</small>
                 </div>
                 <span className="duo-speak-icon" aria-hidden="true"><Sym>volume_up</Sym></span>
@@ -247,7 +247,7 @@ export default function LearningPage({
                 <div className="duo-dialogue-row" key={i}>
                   <span className="duo-speaker">{d.speaker}</span>
                   <div>
-                    <strong>{d.line}</strong>
+                    <strong lang={lang.speechLang} translate="no">{d.line}</strong>
                     <small>{d.translation}</small>
                   </div>
                   <button type="button" className="icon-button" aria-label="Écouter" onClick={() => speak(d.line)}>
@@ -287,7 +287,15 @@ export default function LearningPage({
           ) : (
             <>
               <p className="eyebrow">Exercice {exIndex + 1} / {exercises.length}</p>
-              <h2 className="duo-prompt">{current.prompt}</h2>
+              <h2 className="duo-prompt">
+                {current.prompt}
+                {current.kind === "mcq" && current.targetTerm && (
+                  <>
+                    {" "}
+                    <span lang={lang.speechLang} translate="no">« {current.targetTerm} »</span>
+                  </>
+                )}
+              </h2>
 
               {"speakText" in current && current.speakText && (
                 <div className="duo-audio-row">
@@ -311,7 +319,11 @@ export default function LearningPage({
                       onClick={() => setSelectedChoice(opt)}
                     >
                       <span className="duo-option-key">{idx + 1}</span>
-                      <span>{opt}</span>
+                      {current.kind === "mcq" && current.optionsAreTarget ? (
+                        <span lang={lang.speechLang} translate="no">{opt}</span>
+                      ) : (
+                        <span>{opt}</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -331,7 +343,7 @@ export default function LearningPage({
                           disabled={status !== "idle"}
                           onClick={() => setBuiltTokens((list) => list.filter((_, i) => i !== pos))}
                         >
-                          {current.tokens[tokIdx]}
+                          <span lang={lang.speechLang} translate="no">{current.tokens[tokIdx]}</span>
                         </button>
                       ))
                     )}
@@ -347,7 +359,7 @@ export default function LearningPage({
                           disabled={used || status !== "idle"}
                           onClick={() => setBuiltTokens((list) => [...list, idx])}
                         >
-                          {word}
+                          <span lang={lang.speechLang} translate="no">{word}</span>
                         </button>
                       );
                     })}
@@ -368,7 +380,7 @@ export default function LearningPage({
                           className={`duo-option ${matchLeft === p.target ? "is-picked" : ""} ${matched ? "is-correct" : ""}`}
                           onClick={() => { setMatchLeft(p.target); speak(p.target); }}
                         >
-                          <span>{p.target}</span>
+                          <span lang={lang.speechLang} translate="no">{p.target}</span>
                         </button>
                       );
                     })}

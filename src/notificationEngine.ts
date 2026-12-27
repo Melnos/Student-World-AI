@@ -1,5 +1,5 @@
 import { postVisible } from "./Entraide";
-import { prefsOf } from "./accounts";
+import { isDeadlineExpired, prefsOf } from "./accounts";
 import type { Account, Shared } from "./accounts";
 import type { AppData, PageId } from "./types";
 import { t } from "./i18n";
@@ -90,7 +90,7 @@ export function buildAccountNotifications(
       }
     });
     shared.verified
-      .filter((v) => Date.now() - new Date(v.verifiedAt).getTime() < 14 * DAY)
+      .filter((v) => !isDeadlineExpired(v.deadline) && Date.now() - new Date(v.verifiedAt).getTime() < 14 * DAY)
       .slice(0, 5)
       .forEach((v) =>
         items.push({

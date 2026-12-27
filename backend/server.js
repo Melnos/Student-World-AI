@@ -283,13 +283,10 @@ class AiProviders {
       this.providers.push({
         kind: "gemini",
         key: googleApiKey,
-        client: new GoogleGenAI({
-          apiKey: googleApiKey,
-          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-        }),
+        client: new GoogleGenAI({ apiKey: googleApiKey }),
         model: process.env.GOOGLE_MODEL || "gemini-helium"
       });
-      console.log("Fournisseur Google AI Studio (Gemini) configuré");
+      console.log("Fournisseur Gemini configuré");
     }
 
     if (grokApiKey) {
@@ -469,43 +466,65 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
   const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 180) : "";
   const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 140) : "";
   const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  const instructions = typeof req.body?.instructions === "string" ? req.body.instructions.trim().slice(0, 1500) : "";
+  const focus = req.body?.focus === "summary" || req.body?.focus === "quiz" ? req.body.focus : "full";
   const lang = req.body?.language === "en" ? "en" : "fr";
+  const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+  const validImages = [];
+  for (const img of rawImages.slice(0, 4)) {
+    const b64 = typeof img?.base64 === "string" ? img.base64.trim() : "";
+    const mime = typeof img?.mimeType === "string" ? img.mimeType.trim().toLowerCase() : "";
+    if (b64 && ALLOWED_STUDY_IMAGE_MIMES.has(mime) && b64.length <= 5_500_000) {
+      validImages.push({ base64: b64, mimeType: mime });
+    }
+  }
   const imageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
   const imageMimeType = typeof req.body?.imageMimeType === "string" ? req.body.imageMimeType.trim().toLowerCase() : "";
-  const hasImage = Boolean(imageBase64 && ALLOWED_STUDY_IMAGE_MIMES.has(imageMimeType) && imageBase64.length <= 5_500_000);
+  if (!validImages.length && imageBase64 && ALLOWED_STUDY_IMAGE_MIMES.has(imageMimeType) && imageBase64.length <= 5_500_000) {
+    validImages.push({ base64: imageBase64, mimeType: imageMimeType });
+  }
+  const hasImage = validImages.length > 0;
 
   if (!mode || (!hasImage && (!content || content.length < 10 || content.length > 24000))) {
     return res.status(400).json({ error: "Fournis un contenu ou une photo de cours/programme valide." });
   }
-  if (imageBase64 && !hasImage) {
+  if ((imageBase64 || rawImages.length > 0) && !hasImage) {
     return res.status(400).json({ error: "Image invalide ou trop lourde (JPG, PNG ou WebP, 4 Mo max)." });
   }
   if (aiProviders.providers.length === 0) {
     return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
   }
 
+  const focusHint = focus === "summary"
+    ? "Priorité : produis un résumé très clair et complet, 5 keyTakeaways, 1 tableau récapitulatif et un schéma simple (3 flashcards, 3 QCM courts)."
+    : focus === "quiz"
+      ? "Priorité : produis un résumé concis, 6 flashcards ciblées et 6 à 8 questions QCM à 4 options avec explications."
+      : "Produis 5 keyTakeaways, 1-2 tableaux, 5-7 nœuds graph reliés, 3-4 étapes de simulateur, 5 flashcards et 5 questions QCM à 4 options.";
+
   const prompt = mode === "course"
     ? [
         `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
         `Matière : ${subject || "Générale"}. Titre : ${title || "Cours"}.`,
         hasImage
-          ? "Une photo de notes de cours, tableau, schéma ou polycopié est jointe : lis attentivement tout le texte, les formules, tableaux et schémas visibles pour générer le kit complet."
+          ? `${validImages.length} photo(s) de notes de cours, tableau, schéma ou polycopié sont jointes : lis attentivement tout le texte, les formules, tableaux et schémas visibles.`
           : "",
+        instructions ? `Consignes personnelles de l'étudiant (À RESPECTER PRIORITAIREMENT) : ${instructions}` : "",
         `Schéma attendu : {"summary":"string","keyTakeaways":["string"],"tables":[{"title":"string","headers":["string"],"rows":[["string"]]}],"graph":{"title":"string","nodes":[{"id":"c1","label":"string","summary":"string","formula":"string","group":"string"}],"edges":[{"from":"c1","to":"c2","relation":"string"}]},"interactiveLab":{"title":"string","subtitle":"string","stages":[{"title":"string","description":"string","equationOrRule":"string"}],"parameter":{"name":"string","unit":"string","min":0,"max":100,"step":5,"defaultValue":50,"effect":"string"}},"flashcards":[{"id":"f1","front":"string","back":"string"}],"quiz":[{"id":"q1","question":"string","options":["A","B","C","D"],"correctIndex":0,"explanation":"string"}]}.`,
-        "Produis 5 keyTakeaways, 1-2 tableaux, 5-7 nœuds graph reliés, 3-4 étapes de simulateur, 5 flashcards et 5 questions QCM à 4 options.",
-        content ? `Notes / Cours :\n${content.slice(0, 13000)}` : ""
+        focusHint,
+        content ? `Notes / Cours :\n${content.slice(0, 15000)}` : ""
       ].filter(Boolean).join("\n")
     : [
         `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
         `Semaine / Titre : ${title || "Programme de la semaine"}.`,
         hasImage
-          ? "Une photo d'emploi du temps ou de programme de semaine est jointe : extrais chaque créneau, matière, jour/heure, devoir, contrôle ou examen visible."
+          ? `${validImages.length} photo(s) d'emploi du temps ou de programme de semaine sont jointes : extrais chaque créneau, matière, jour/heure, devoir, contrôle ou examen visible.`
           : "",
         `Schéma attendu : {"items":[{"subject":"string","topic":"string","dayOrDate":"string","kind":"Cours|Contrôle|Examen|TD / TP|Révision","notes":"string"}],"advice":"string"}.`,
         content ? `Programme / précisions :\n${content.slice(0, 12000)}` : ""
       ].filter(Boolean).join("\n");
 
-  const studyCacheKey = hashCacheKey(`${mode}|${lang}|${title}|${subject}|${content.slice(0, 12000)}|${hasImage ? imageBase64.slice(0, 2000) + imageBase64.length : ""}`);
+  const imgSig = validImages.map((im) => `${im.base64.slice(0, 400)}:${im.base64.length}`).join(",");
+  const studyCacheKey = hashCacheKey(`${mode}|${focus}|${lang}|${title}|${subject}|${instructions}|${content.slice(0, 12000)}|${imgSig}`);
   const cachedStudy = getCache(aiStudyCache, studyCacheKey);
   if (cachedStudy) {
     return res.json({ modelUsed: cachedStudy.modelUsed, result: cachedStudy.result, cached: true });
@@ -526,7 +545,7 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
         const input = hasImage
           ? [
               { type: "text", text: prompt },
-              { type: "image", data: imageBase64, mime_type: imageMimeType }
+              ...validImages.map((im) => ({ type: "image", data: im.base64, mime_type: im.mimeType }))
             ]
           : prompt;
         const interaction = await provider.client.interactions.create({
@@ -542,14 +561,14 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
         const userContent = hasImage
           ? [
               { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: `data:${imageMimeType};base64,${imageBase64}` } }
+              ...validImages.map((im) => ({ type: "image_url", image_url: { url: `data:${im.mimeType};base64,${im.base64}` } }))
             ]
           : prompt;
         const response = await fetch(`${base.toString().replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
           body: JSON.stringify({ model, messages: [{ role: "user", content: userContent }] }),
-          signal: AbortSignal.timeout(35000)
+          signal: AbortSignal.timeout(40000)
         });
         if (!response.ok) {
           if (isRetryableError(response.status)) { aiProviders.next(); attempts++; continue; }

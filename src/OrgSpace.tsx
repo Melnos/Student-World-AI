@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { APPLICANT_STATUSES, OFFER_KINDS, addLog, makeId, passwordProblem } from "./accounts";
+import { APPLICANT_STATUSES, OFFER_KINDS, addLog, isDeadlineExpired, makeId, passwordProblem } from "./accounts";
 import type { Account, ApplicantStatus, OfferKind, OfferStatus, OrgOffer, ReceivedApplication, Shared } from "./accounts";
 import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, countryNames } from "./families";
@@ -51,7 +51,7 @@ export function OrgDashboard({ account, shared, onNavigate }: SpaceProps) {
     <Heading eyebrow={EYEBROW} title={`Bonjour ${account.name}`} description="Publie tes opportunités et suis les candidatures reçues." />
     {verification !== "Vérifiée" && <Notice kind="warning">{verification === "Refusée" ? "La vérification de ton organisation a été refusée. Contacte l’équipe de la plateforme." : "Ton organisation est en attente de vérification. Tu pourras publier des offres dès qu’elle sera validée."}</Notice>}
     <section className="stats-grid" aria-label="Résumé">
-      <Stat label="Offres publiées" value={offers.filter((o) => o.status === "Validée").length} icon="campaign" detail="visibles par les étudiants" />
+      <Stat label="Offres publiées" value={offers.filter((o) => o.status === "Validée" && !isDeadlineExpired(o.deadline)).length} icon="campaign" detail="actives et visibles" />
       <Stat label="En attente" value={offers.filter((o) => o.status === "En attente").length} icon="hourglass_top" detail="en cours de validation" />
       <Stat label="Candidatures reçues" value={apps.length} icon="move_to_inbox" detail="au total" />
       <Stat label="À examiner" value={apps.filter((a) => a.status === "Reçue").length} icon="visibility" detail="nouvelles candidatures" />
@@ -184,13 +184,17 @@ export function OrgOffers({ account, shared, update, notify, onNavigate }: Space
       const count = shared.received.filter((r) => r.offerId === o.id).length;
       const confirmingWithdraw = confirmAction?.id === o.id && confirmAction.kind === "withdraw";
       const confirmingRemove = confirmAction?.id === o.id && confirmAction.kind === "remove";
+      const expired = isDeadlineExpired(o.deadline);
       return (<article className="record-card" key={o.id}>
-        <div className="record-details"><h3>{o.title}</h3><p>{o.kind} · {o.field} · date limite {dateLabel(o.deadline)}</p>
-          {o.reviewNote && <p className="muted">Note de l’équipe : {o.reviewNote}</p>}<p className="muted">{count} candidature(s)</p></div>
-        <div className="record-actions"><Badge tone={offerTone(o.status)}>{o.status}</Badge>
-          {o.status !== "Validée" && <Btn kind="secondary" onClick={() => { setEditError(""); setEditing(o); }}>{o.status === "En attente" ? "Modifier" : "Corriger et resoumettre"}</Btn>}
-          {o.status === "Validée" && (confirmingWithdraw ? <><Btn kind="danger" onClick={() => withdraw(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="secondary" onClick={() => setConfirmAction({ id: o.id, kind: "withdraw" })}>Retirer</Btn>)}
-          {o.status !== "Validée" && (confirmingRemove ? <><Btn kind="danger" onClick={() => remove(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="quiet" onClick={() => setConfirmAction({ id: o.id, kind: "remove" })}>Supprimer</Btn>)}</div>
+        <div className="record-details"><h3>{o.title}</h3><p>{o.kind} · {o.field} · date limite {dateLabel(o.deadline)}{expired ? " (dépassée)" : ""}</p>
+          {o.reviewNote && <p className="muted">Note de l’équipe : {o.reviewNote}</p>}
+          {expired && o.status === "Validée" && <p className="muted small">Masquée aux étudiants car la date limite est passée. Relance-la avec une nouvelle date si besoin.</p>}
+          <p className="muted">{count} candidature(s)</p></div>
+        <div className="record-actions">
+          <Badge tone={expired && o.status === "Validée" ? "bad" : offerTone(o.status)}>{expired && o.status === "Validée" ? "Expirée" : o.status}</Badge>
+          {(o.status !== "Validée" || expired) && <Btn kind="secondary" onClick={() => { setEditError(""); setEditing(o); }}>{o.status === "En attente" ? "Modifier" : expired ? "Relancer" : "Corriger et resoumettre"}</Btn>}
+          {o.status === "Validée" && !expired && (confirmingWithdraw ? <><Btn kind="danger" onClick={() => withdraw(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="secondary" onClick={() => setConfirmAction({ id: o.id, kind: "withdraw" })}>Retirer</Btn>)}
+          {(o.status !== "Validée" || expired) && (confirmingRemove ? <><Btn kind="danger" onClick={() => remove(o)}>Confirmer</Btn><Btn kind="quiet" onClick={() => setConfirmAction(null)}>Annuler</Btn></> : <Btn kind="quiet" onClick={() => setConfirmAction({ id: o.id, kind: "remove" })}>Supprimer</Btn>)}</div>
       </article>);
     })}</div> : <section className="card"><Empty icon="work_outline" title="Aucune offre" text="Publie ta première opportunité pour toucher les étudiants." action={<Btn onClick={() => onNavigate("organisation-publier")}>Publier une offre</Btn>} /></section>}
     {editing && <Modal title={editing.status === "En attente" ? "Modifier l’offre" : "Corriger et resoumettre l’offre"} onClose={() => setEditing(null)}>

@@ -552,13 +552,11 @@ export default function AssistantHub({
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      setAssistantError(toUserErrorMessage(error, "fr", "assistant"));
-      // Still surface helpful direct site shortcuts if user was searching the Library/Offers!
       if (matchedActions.length) {
         const helperMessage: ThreadMessage = {
           id: makeId(),
           role: "system",
-          text: "Je n’ai pas pu contacter l’IA à l’instant, mais voici les éléments trouvés directement sur le site :",
+          text: "Je ne peux pas répondre librement pour l’instant, mais voici ce qui correspond directement dans ton espace :",
           sentAt: new Date().toISOString(),
           actions: matchedActions,
         };
@@ -567,6 +565,8 @@ export default function AssistantHub({
           { ...newThread, updatedAt: helperMessage.sentAt, messages: finalMessages },
           ...prev.filter((item) => item.id !== targetThreadId),
         ]);
+      } else {
+        setAssistantError(toUserErrorMessage(error, "fr", "assistant"));
       }
     } finally {
       if (abortRef.current === controller) {

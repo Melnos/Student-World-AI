@@ -481,6 +481,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           <a href="#fonctionnalites" onClick={goTo("fonctionnalites")}>{t("lp_features", language)}</a>
           <a href="#etapes" onClick={goTo("etapes")}>{t("lp_how_it_works", language)}</a>
           <a href="#profils" onClick={goTo("profils")}>{t("lp_profiles", language)}</a>
+          <a href="#/inscription/organisation" onClick={(e) => { e.preventDefault(); onNavigate("inscription", "organisation"); }}>{language === "fr" ? "Devenir partenaire" : "Become a partner"}</a>
         </nav>
         <div className="acts">
           <div className="lp-language-switch" role="group" aria-label={t("selectLanguage", language)}>
@@ -510,6 +511,7 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
               <p className="lp-lead lp-pop" style={{ animationDelay: "0.28s" }}>{t("lp_lead", language)}</p>
               <div className="lp-actions lp-pop" style={{ animationDelay: "0.34s" }}>
                 <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button>
+                <button className="button button-secondary" type="button" onClick={() => onNavigate("inscription", "organisation")}>{language === "fr" ? "Devenir partenaire" : "Become a partner"}</button>
                 <a className="landing-secondary-link" href="#etapes" onClick={goTo("etapes")}>{t("lp_discover", language)}</a>
               </div>
               <span className="lp-hint lp-pop" style={{ animationDelay: "0.45s" }}>{t("lp_scroll", language)}</span>
@@ -612,7 +614,10 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
         <Photo className="lp-cta-photo l" src={pick(5)} onFail={fail} />
         <Photo className="lp-cta-photo r" src={pick(6)} onFail={fail} />
         <h2 className="lp-rv">{t("lp_ready", language)}</h2>
-        <div className="lp-rv" style={{ transitionDelay: "120ms" }}><button className="button button-primary lp-shine" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button></div>
+        <div className="lp-rv" style={{ transitionDelay: "120ms", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
+          <button className="button button-primary lp-shine" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button>
+          <button className="button button-secondary" type="button" onClick={() => onNavigate("inscription", "organisation")}>{language === "fr" ? "Devenir partenaire" : "Become a partner"}</button>
+        </div>
       </section>
       <footer className="landing-footer">Student World AI <span>·</span> {t("lp_footer", language)} <span>·</span> {t("lp_photo_credits", language)}</footer>
     </div>

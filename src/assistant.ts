@@ -68,7 +68,7 @@ async function requestLocalAssistant(messages: AssistantChatMessage[], signal?: 
     throw new Error(result.error || "L’assistant est momentanément indisponible. Réessayez dans quelques instants.");
   }
   return {
-    modelUsed: result.modelUsed || "gemini-helium",
+    modelUsed: result.modelUsed || "assistant",
     reply: result.reply.trim(),
   };
 }

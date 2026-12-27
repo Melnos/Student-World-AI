@@ -1,0 +1,24 @@
+{
+  "name": "Student World AI",
+  "short_name": "Student World",
+  "description": "Student World AI accompagne les étudiants dans leurs études, leurs candidatures et l'entraide.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8faf3",
+  "theme_color": "#103227",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

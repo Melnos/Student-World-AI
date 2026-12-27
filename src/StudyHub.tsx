@@ -10,12 +10,14 @@ import {
   extractStudyFiles,
   generateCourseKit,
 } from "./studyService";
+import type { StudyFocus } from "./studyService";
 import type {
   AppData,
   CalendarEntry,
   PageId,
   StudyCourse,
   StudyCourseKit,
+  StudyCourseSource,
   StudyMastery,
   StudyScheduleItem,
 } from "./types";
@@ -36,10 +38,19 @@ type Props = {
 };
 
 type SelectedPhoto = {
+  id: string;
   name: string;
   previewUrl: string;
   base64: string;
   mimeType: string;
+};
+
+type CourseFileAttachment = {
+  id: string;
+  name: string;
+  kind: "upload" | "library";
+  text: string;
+  libraryItemId?: string;
 };
 
 const MASTERY_META: Record<StudyMastery, { label: string; labelEn: string; icon: string; tone: string }> = {
@@ -487,27 +498,32 @@ function InteractiveQuiz({
 export default function StudyHub({ account, shared, data, updateData, notify, onNavigate, context = "" }: Props) {
   const { language } = useLanguage();
   const isFr = language === "fr";
-  const [tab, setTab] = useState<"programme" | "cours">("programme");
+  // Open directly on courses & summaries for a clearer, calmer learning space
+  const [tab, setTab] = useState<"cours" | "programme">("cours");
   const [scheduleFilter, setScheduleFilter] = useState<"all" | "urgent" | "exams" | "done">("all");
 
-  // Schedule uploader state (modal-based for clean screen breathing room)
+  // Schedule uploader state (modal-based with inline progress/error & multi-photo support)
   const [showScheduleImporter, setShowScheduleImporter] = useState(false);
   const [scheduleTitle, setScheduleTitle] = useState("");
   const [scheduleInput, setScheduleInput] = useState("");
-  const [schedulePhoto, setSchedulePhoto] = useState<SelectedPhoto | null>(null);
+  const [schedulePhotos, setSchedulePhotos] = useState<SelectedPhoto[]>([]);
   const [scheduleAdvice, setScheduleAdvice] = useState("");
+  const [scheduleStatus, setScheduleStatus] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
   const [busySchedule, setBusySchedule] = useState(false);
   const [showAddTask, setShowAddTask] = useState(false);
 
-  // Course importer state (modal-based)
+  // Course composer state (supports multiple files + multiple photos + library + user notes/instructions)
   const [showCourseImporter, setShowCourseImporter] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [courseTitle, setCourseTitle] = useState("");
   const [courseSubject, setCourseSubject] = useState(account.student?.field || "");
-  const [courseText, setCourseText] = useState("");
-  const [coursePhoto, setCoursePhoto] = useState<SelectedPhoto | null>(null);
-  const [courseSourceName, setCourseSourceName] = useState("");
-  const [courseSourceKind, setCourseSourceKind] = useState<"upload" | "photo" | "library" | "text">("text");
-  const [courseLibId, setCourseLibId] = useState<string | undefined>(undefined);
+  const [courseNotes, setCourseNotes] = useState("");
+  const [courseFiles, setCourseFiles] = useState<CourseFileAttachment[]>([]);
+  const [coursePhotos, setCoursePhotos] = useState<SelectedPhoto[]>([]);
+  const [courseFocus, setCourseFocus] = useState<StudyFocus>("full");
+  const [courseStatus, setCourseStatus] = useState("");
+  const [courseError, setCourseError] = useState("");
   const [busyCourse, setBusyCourse] = useState(false);
   const [showLibModal, setShowLibModal] = useState(false);
   const [libQuery, setLibQuery] = useState("");
@@ -524,11 +540,20 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   const courseFileRef = useRef<HTMLInputElement>(null);
   const courseCameraRef = useRef<HTMLInputElement>(null);
   const courseFolderRef = useRef<HTMLInputElement>(null);
+  const handledContextRef = useRef<string>("");
 
   const schedule = data.studySchedule ?? [];
   const courses = data.studyCourses ?? [];
   const activeCourse = courses.find((c) => c.id === selectedCourseId) ?? courses[0] ?? null;
   const savedLibIds = prefsOf(account).savedLibraryIds ?? [];
+
+  const subjectSuggestions = useMemo(() => {
+    const set = new Set<string>();
+    if (account.student?.field) set.add(account.student.field);
+    courses.forEach((c) => { if (c.subject) set.add(c.subject); });
+    schedule.forEach((s) => { if (s.subject) set.add(s.subject); });
+    return Array.from(set).slice(0, 12);
+  }, [account.student?.field, courses, schedule]);
 
   const urgentItems = useMemo(
     () => schedule.filter((s) => s.mastery === "non-compris" || s.mastery === "a-reviser" || s.kind === "Contrôle" || s.kind === "Examen"),
@@ -538,8 +563,51 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   const totalTrackables = schedule.length + courses.length;
   const masteryPct = totalTrackables > 0 ? Math.round((masteredCount / totalTrackables) * 100) : 0;
 
+  function resetCourseComposer() {
+    setEditingCourseId(null);
+    setCourseTitle("");
+    setCourseSubject(account.student?.field || "");
+    setCourseNotes("");
+    setCourseFiles([]);
+    setCoursePhotos([]);
+    setCourseFocus("full");
+    setCourseError("");
+    setCourseStatus("");
+  }
+
+  function openNewCourseComposer(prefill?: { subject?: string; title?: string; notes?: string }) {
+    resetCourseComposer();
+    if (prefill?.subject) setCourseSubject(prefill.subject);
+    if (prefill?.title) setCourseTitle(prefill.title);
+    if (prefill?.notes) setCourseNotes(prefill.notes);
+    setShowCourseImporter(true);
+  }
+
+  function openEnrichCourseComposer(course: StudyCourse) {
+    setEditingCourseId(course.id);
+    setCourseTitle(course.title);
+    setCourseSubject(course.subject);
+    setCourseNotes(course.instructions || "");
+    setCourseFiles(
+      course.excerpt.trim()
+        ? [{ id: makeId(), name: isFr ? "Contenu précédent du cours" : "Previous course content", kind: course.libraryItemId ? "library" : "upload", text: course.excerpt, ...(course.libraryItemId ? { libraryItemId: course.libraryItemId } : {}) }]
+        : [],
+    );
+    setCoursePhotos([]);
+    setCourseFocus("full");
+    setCourseError("");
+    setCourseStatus("");
+    setShowCourseImporter(true);
+  }
+
   useEffect(() => {
-    if (!context.startsWith("lib:")) return;
+    if (!context.startsWith("lib:")) {
+      handledContextRef.current = "";
+      return;
+    }
+    if (handledContextRef.current === context) return;
+    handledContextRef.current = context;
+
     const libId = context.slice(4);
     const existing = courses.find((c) => c.libraryItemId === libId);
     if (existing) {
@@ -550,7 +618,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
     const libItem = shared.library.find((item) => item.id === libId);
     if (!libItem) return;
     setTab("cours");
-    void importLibraryItem(libItem);
+    void importLibraryItem(libItem, true);
   }, [context]);
 
   async function handleScheduleFile(e: ChangeEvent<HTMLInputElement>) {
@@ -558,42 +626,54 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
     e.target.value = "";
     if (!files.length) return;
     setBusySchedule(true);
+    setScheduleError("");
+    setScheduleStatus(isFr ? "Lecture de vos fichiers…" : "Reading your files…");
     try {
       const result = await extractStudyFiles(files);
-      setSchedulePhoto(result.photo);
+      if (result.photos.length) {
+        setSchedulePhotos((prev) => {
+          const next = [...prev, ...result.photos.map((p) => ({ ...p, id: makeId() }))].slice(0, 4);
+          return next;
+        });
+      }
       setScheduleTitle((prev) => prev || result.label);
       if (result.text) {
         setScheduleInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${result.text}` : result.text));
       }
       notify(
-        result.photo && !result.text
-          ? (isFr ? "Photo d’emploi du temps prête ! Clique sur Analyser." : "Schedule photo ready!")
-          : (isFr
-              ? `${result.fileCount} document(s) chargé(s) (${result.label}). Clique sur Analyser.`
-              : `Loaded ${result.fileCount} file(s).`),
+        result.photos.length && !result.text
+          ? (isFr ? `${result.photos.length} photo(s) ajoutée(s) !` : `${result.photos.length} photo(s) added!`)
+          : (isFr ? `${result.fileCount} document(s) chargé(s).` : `Loaded ${result.fileCount} file(s).`),
       );
     } catch (err) {
-      notify(toUserErrorMessage(err, language, "upload"));
+      const msg = toUserErrorMessage(err, language, "upload");
+      setScheduleError(msg);
+      notify(msg);
     } finally {
       setBusySchedule(false);
+      setScheduleStatus("");
     }
   }
 
   async function handleAnalyzeSchedule() {
-    if (!scheduleInput.trim() && !schedulePhoto) {
-      notify(isFr ? "Ajoute une photo, un fichier ou écris ton programme." : "Add a photo, file, or text schedule.");
+    if (!scheduleInput.trim() && !schedulePhotos.length) {
+      setScheduleError(isFr ? "Ajoute au moins une photo, un fichier ou du texte." : "Add a photo, file, or text schedule.");
       return;
     }
     setBusySchedule(true);
+    setScheduleError("");
+    setScheduleStatus(isFr ? "Analyse de votre emploi du temps…" : "Analyzing your schedule…");
     try {
       const result = await analyzeWeeklySchedule({
         title: scheduleTitle || (isFr ? "Programme de la semaine" : "Weekly schedule"),
         content: scheduleInput,
         language,
-        ...(schedulePhoto ? { imageBase64: schedulePhoto.base64, imageMimeType: schedulePhoto.mimeType } : {}),
+        ...(schedulePhotos.length
+          ? { images: schedulePhotos.map((p) => ({ base64: p.base64, mimeType: p.mimeType })) }
+          : {}),
       });
       if (!result.items.length) {
-        notify(isFr ? "Aucun créneau détecté sur ce support." : "No sessions detected.");
+        setScheduleError(isFr ? "Aucun créneau détecté sur ce support. Ajoute plus de détails ou une photo plus nette." : "No sessions detected.");
         return;
       }
       const createdAt = new Date().toISOString();
@@ -621,17 +701,21 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       setScheduleAdvice(result.advice);
       setScheduleInput("");
       setScheduleTitle("");
-      setSchedulePhoto(null);
+      setSchedulePhotos([]);
+      setScheduleError("");
       setShowScheduleImporter(false);
       notify(
         isFr
-          ? `${newItems.length} élément(s) ajoutés au suivi (${newCalEntries.length} échéance(s) au calendrier).`
+          ? `${newItems.length} séance(s) ajoutées (${newCalEntries.length} échéance(s) au calendrier).`
           : `${newItems.length} session(s) added.`,
       );
     } catch (err) {
-      notify(toUserErrorMessage(err, language, "assistant"));
+      const msg = toUserErrorMessage(err, language, "assistant");
+      setScheduleError(msg);
+      notify(msg);
     } finally {
       setBusySchedule(false);
+      setScheduleStatus("");
     }
   }
 
@@ -699,97 +783,194 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
     e.target.value = "";
     if (!files.length) return;
     setBusyCourse(true);
+    setCourseError("");
+    setCourseStatus(isFr ? "Préparation des photos et lecture des documents…" : "Preparing photos and reading documents…");
     try {
       const result = await extractStudyFiles(files);
-      setCoursePhoto(result.photo);
-      setCourseTitle((prev) => prev || result.label);
-      if (result.text) {
-        setCourseText((prev) => (prev.trim() ? `${prev.trim()}\n\n${result.text}` : result.text));
+      if (result.photos.length) {
+        setCoursePhotos((prev) => {
+          const room = Math.max(0, 4 - prev.length);
+          const toAdd = result.photos.slice(0, room).map((p) => ({ ...p, id: makeId() }));
+          return [...prev, ...toAdd];
+        });
       }
-      setCourseSourceName(result.label);
-      setCourseSourceKind(result.photo && !result.text ? "photo" : "upload");
-      setCourseLibId(undefined);
-      notify(
-        result.photo && !result.text
-          ? (isFr ? "Photo de cours prête ! Lance la génération." : "Course photo ready!")
-          : (isFr
-              ? `${result.fileCount} document(s) du dossier « ${result.label} » prêts !`
-              : `Loaded ${result.fileCount} file(s)!`),
-      );
+      if (result.files.length) {
+        setCourseFiles((prev) => [
+          ...prev,
+          ...result.files.map((f) => ({ id: makeId(), name: f.name, kind: "upload" as const, text: f.text })),
+        ]);
+      } else if (result.text) {
+        setCourseFiles((prev) => [
+          ...prev,
+          { id: makeId(), name: result.label, kind: "upload", text: result.text },
+        ]);
+      }
+      setCourseTitle((prev) => prev || result.label);
+      const addedCount = result.photos.length + result.files.length;
+      if (result.skippedCount > 0) {
+        notify(isFr ? `${addedCount} ajouté(s) (${result.skippedCount} ignoré(s)).` : `${addedCount} added.`);
+      } else {
+        notify(isFr ? `${addedCount} élément(s) ajouté(s) à ce cours.` : `${addedCount} item(s) added.`);
+      }
     } catch (err) {
-      notify(toUserErrorMessage(err, language, "upload"));
+      const msg = toUserErrorMessage(err, language, "upload");
+      setCourseError(msg);
+      notify(msg);
     } finally {
       setBusyCourse(false);
+      setCourseStatus("");
     }
   }
 
-  async function importLibraryItem(item: LibraryItem) {
+  async function importLibraryItem(item: LibraryItem, startFresh = false) {
     setShowLibModal(false);
+    if (startFresh) resetCourseComposer();
     setShowCourseImporter(true);
     setBusyCourse(true);
+    setCourseError("");
+    setCourseStatus(isFr ? `Ouverture de « ${item.title} »…` : `Loading “${item.title}”…`);
     try {
       const text = await extractLibraryDocumentText(item.id, item.fileName, `${item.title} — ${item.subject}. ${item.description}`);
-      setCoursePhoto(null);
-      setCourseTitle(item.title);
-      setCourseSubject(item.subject || account.student?.field || "");
-      setCourseText(text);
-      setCourseSourceName(item.fileName);
-      setCourseSourceKind("library");
-      setCourseLibId(item.id);
-      notify(isFr ? `« ${item.title} » prêt à générer !` : `Imported “${item.title}”!`);
+      setCourseFiles((prev) => {
+        if (prev.some((f) => f.libraryItemId === item.id)) return prev;
+        return [...prev, { id: makeId(), name: item.title, kind: "library", text, libraryItemId: item.id }];
+      });
+      setCourseTitle((prev) => prev || item.title);
+      setCourseSubject((prev) => prev || item.subject || account.student?.field || "");
+      notify(isFr ? `« ${item.title} » ajouté ! Tu peux encore ajouter d’autres notes ou photos.` : `Added “${item.title}”! You can add more notes or photos.`);
     } catch (err) {
-      notify(toUserErrorMessage(err, language, "upload"));
+      const msg = toUserErrorMessage(err, language, "upload");
+      setCourseError(msg);
+      notify(msg);
     } finally {
       setBusyCourse(false);
+      setCourseStatus("");
     }
   }
 
   async function handleCreateCourseKit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if ((!courseText.trim() && !coursePhoto) || busyCourse) {
-      notify(isFr ? "Ajoute une photo, un document ou des notes de cours." : "Provide a photo, file, or notes first.");
+    if (busyCourse) return;
+    setCourseError("");
+
+    const filesText = courseFiles
+      .map((f) => `=== ${f.name} ===\n${f.text.trim()}`)
+      .filter(Boolean)
+      .join("\n\n");
+    const notesTrimmed = courseNotes.trim();
+    const combinedContent = [filesText, notesTrimmed ? `=== Notes personnelles ===\n${notesTrimmed}` : ""]
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, 20000);
+
+    if (!combinedContent.trim() && !coursePhotos.length) {
+      setCourseError(
+        isFr
+          ? "Ajoute au moins une photo, un document (PDF/DOCX/TXT), un fichier de la Bibliothèque ou écris quelques notes."
+          : "Add at least one photo, document, library item, or some notes.",
+      );
       return;
     }
-    const cleanTitle = courseTitle.trim() || (isFr ? "Nouveau cours" : "New course");
+
+    const fallbackTitle =
+      courseFiles[0]?.name.replace(/\.[^.]+$/, "") ||
+      coursePhotos[0]?.name.replace(/\.[^.]+$/, "") ||
+      courseSubject.trim() ||
+      (isFr ? "Nouveau cours" : "New course");
+    const cleanTitle = courseTitle.trim() || fallbackTitle;
     const cleanSubject = courseSubject.trim() || account.student?.field || (isFr ? "Général" : "General");
+
     setBusyCourse(true);
+    setCourseStatus(
+      coursePhotos.length
+        ? (isFr ? `Analyse de ${coursePhotos.length} photo(s) et de vos notes…` : `Analyzing ${coursePhotos.length} photo(s) and notes…`)
+        : (isFr ? "Génération du résumé et des exercices en cours…" : "Generating summary and exercises…"),
+    );
+
     try {
       const kit = await generateCourseKit({
         title: cleanTitle,
         subject: cleanSubject,
-        content: courseText,
+        content: combinedContent,
         language,
-        ...(coursePhoto ? { imageBase64: coursePhoto.base64, imageMimeType: coursePhoto.mimeType } : {}),
+        focus: courseFocus,
+        ...(notesTrimmed ? { instructions: notesTrimmed } : {}),
+        ...(coursePhotos.length
+          ? { images: coursePhotos.map((p) => ({ base64: p.base64, mimeType: p.mimeType })) }
+          : {}),
       });
+
+      setCourseStatus(isFr ? "Enregistrement dans votre espace…" : "Saving to your space…");
+
+      const sources: StudyCourseSource[] = [
+        ...courseFiles.map((f) => ({ id: f.id, name: f.name, kind: f.kind })),
+        ...coursePhotos.map((p) => ({ id: p.id, name: p.name, kind: "photo" as const })),
+        ...(notesTrimmed ? [{ id: makeId(), name: isFr ? "Mes notes & consignes" : "My notes", kind: "note" as const }] : []),
+      ];
+
+      const primarySourceKind: StudyCourse["sourceKind"] = courseFiles.some((f) => f.kind === "library")
+        ? "library"
+        : courseFiles.length
+          ? "upload"
+          : coursePhotos.length
+            ? "photo"
+            : "text";
+
+      const firstLibId = courseFiles.find((f) => f.libraryItemId)?.libraryItemId;
+      const sourceName =
+        courseFiles[0]?.name || coursePhotos[0]?.name || (notesTrimmed ? (isFr ? "Notes personnelles" : "Personal notes") : undefined);
+
+      const existingCourse = editingCourseId ? courses.find((c) => c.id === editingCourseId) : undefined;
+      const mergedThumbs = [
+        ...coursePhotos.map((p) => p.previewUrl),
+        ...(existingCourse?.photoPreview ? [existingCourse.photoPreview] : []),
+        ...(existingCourse?.extraPhotos ?? []),
+      ].slice(0, 3);
+
       const course: StudyCourse = {
-        id: makeId(),
+        id: existingCourse?.id ?? makeId(),
         title: cleanTitle,
         subject: cleanSubject,
-        sourceKind: courseSourceKind,
-        ...(courseSourceName ? { sourceName: courseSourceName } : {}),
-        ...(courseLibId ? { libraryItemId: courseLibId } : {}),
-        ...(coursePhoto?.previewUrl ? { photoPreview: coursePhoto.previewUrl } : {}),
-        excerpt: courseText.trim().slice(0, 4500),
-        mastery: "en-cours",
+        sourceKind: primarySourceKind,
+        ...(sourceName ? { sourceName } : {}),
+        ...(firstLibId ? { libraryItemId: firstLibId } : existingCourse?.libraryItemId ? { libraryItemId: existingCourse.libraryItemId } : {}),
+        ...(mergedThumbs[0] ? { photoPreview: mergedThumbs[0] } : {}),
+        ...(mergedThumbs.length > 1 ? { extraPhotos: mergedThumbs.slice(1) } : {}),
+        ...(sources.length ? { sources } : {}),
+        ...(notesTrimmed ? { instructions: notesTrimmed } : {}),
+        excerpt: combinedContent.slice(0, 5000),
+        mastery: existingCourse?.mastery ?? "en-cours",
+        ...(existingCourse?.lastScore ? { lastScore: existingCourse.lastScore } : {}),
         kit,
         updatedAt: new Date().toISOString(),
       };
-      updateData((curr) => ({ ...curr, studyCourses: [course, ...(curr.studyCourses ?? [])] }));
+
+      updateData((curr) => {
+        const list = curr.studyCourses ?? [];
+        const without = list.filter((c) => c.id !== course.id);
+        return { ...curr, studyCourses: [course, ...without] };
+      });
+
+      // Always land visibly on the generated course inside the Courses tab
+      setTab("cours");
       setSelectedCourseId(course.id);
-      setKitTab("resume");
+      setKitTab(courseFocus === "quiz" ? "qcm" : "resume");
       setFlashIdx(0);
       setFlashFlipped(false);
-      setCourseTitle("");
-      setCourseText("");
-      setCoursePhoto(null);
-      setCourseSourceName("");
-      setCourseLibId(undefined);
+      resetCourseComposer();
       setShowCourseImporter(false);
-      notify(isFr ? "Cours transformé : résumé, tableaux, schéma et QCM prêts !" : "Study kit generated!");
+      notify(
+        existingCourse
+          ? (isFr ? `Cours « ${course.title} » mis à jour !` : `Updated “${course.title}”!`)
+          : (isFr ? `Cours « ${course.title} » prêt dans Mes cours !` : `“${course.title}” is ready!`),
+      );
     } catch (err) {
-      notify(toUserErrorMessage(err, language, "assistant"));
+      const msg = toUserErrorMessage(err, language, "assistant");
+      setCourseError(msg);
+      notify(msg);
     } finally {
       setBusyCourse(false);
+      setCourseStatus("");
     }
   }
 
@@ -802,6 +983,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
         subject: course.subject,
         content: course.excerpt || course.kit?.summary || course.title,
         language,
+        ...(course.instructions ? { instructions: course.instructions } : {}),
       });
       updateData((curr) => ({
         ...curr,
@@ -809,7 +991,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
           c.id === course.id ? { ...c, kit, updatedAt: new Date().toISOString() } : c,
         ),
       }));
-      notify(isFr ? "Nouvelles questions et schémas générés !" : "Study kit updated!");
+      notify(isFr ? "Cours actualisé avec de nouvelles questions !" : "Study kit updated!");
     } catch (err) {
       notify(toUserErrorMessage(err, language, "assistant"));
     } finally {
@@ -887,6 +1069,17 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
           <button
             type="button"
             role="tab"
+            aria-selected={tab === "cours"}
+            className={`study-mode-tab ${tab === "cours" ? "is-active" : ""}`}
+            onClick={() => setTab("cours")}
+          >
+            <Sym>menu_book</Sym>
+            <span>{isFr ? "Mes cours" : "My courses"}</span>
+            <b className="tabular-nums">{courses.length}</b>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === "programme"}
             className={`study-mode-tab ${tab === "programme" ? "is-active" : ""}`}
             onClick={() => setTab("programme")}
@@ -894,17 +1087,6 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
             <Sym>calendar_view_week</Sym>
             <span>{isFr ? "Programme" : "Schedule"}</span>
             <b className="tabular-nums">{schedule.length}</b>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "cours"}
-            className={`study-mode-tab ${tab === "cours" ? "is-active" : ""}`}
-            onClick={() => setTab("cours")}
-          >
-            <Sym>psychology</Sym>
-            <span>{isFr ? "Cours & QCM" : "Courses & Quiz"}</span>
-            <b className="tabular-nums">{courses.length}</b>
           </button>
         </div>
 
@@ -914,19 +1096,14 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               <Btn kind="secondary" onClick={() => setShowAddTask(true)}>
                 <Sym>add</Sym> {isFr ? "Séance" : "Session"}
               </Btn>
-              <Btn onClick={() => setShowScheduleImporter(true)}>
-                <Sym>add_a_photo</Sym> {isFr ? "Photo / Fichier" : "Photo / File"}
+              <Btn onClick={() => { setScheduleError(""); setScheduleStatus(""); setShowScheduleImporter(true); }}>
+                <Sym>add_a_photo</Sym> {isFr ? "Importer" : "Import"}
               </Btn>
             </>
           ) : (
-            <>
-              <Btn kind="secondary" onClick={() => setShowLibModal(true)}>
-                <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
-              </Btn>
-              <Btn onClick={() => setShowCourseImporter(true)}>
-                <Sym>add_a_photo</Sym> {isFr ? "Nouveau cours / Photo" : "New course / Photo"}
-              </Btn>
-            </>
+            <Btn onClick={() => openNewCourseComposer()}>
+              <Sym>add</Sym> {isFr ? "Résumer un cours" : "Summarize a course"}
+            </Btn>
           )}
         </div>
       </div>
@@ -947,13 +1124,11 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                 className="text-button"
                 onClick={() => {
                   const first = urgentItems[0]!;
-                  setCourseSubject(first.subject);
-                  setCourseTitle(first.topic);
-                  setShowCourseImporter(true);
                   setTab("cours");
+                  openNewCourseComposer({ subject: first.subject, title: first.topic });
                 }}
               >
-                {isFr ? "Créer un QCM →" : "Build quiz →"}
+                {isFr ? "Créer un résumé →" : "Build summary →"}
               </button>
             </div>
           )}
@@ -1017,11 +1192,12 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                         className="icon-button"
                         title={isFr ? "Préparer un QCM" : "Quiz this topic"}
                         onClick={() => {
-                          setCourseSubject(item.subject);
-                          setCourseTitle(item.topic);
-                          setCourseText(`${item.subject} — ${item.topic}\n${item.notes || ""}`);
-                          setShowCourseImporter(true);
                           setTab("cours");
+                          openNewCourseComposer({
+                            subject: item.subject,
+                            title: item.topic,
+                            notes: `${item.subject} — ${item.topic}${item.notes ? `\n${item.notes}` : ""}`,
+                          });
                         }}
                       >
                         <Sym>quiz</Sym>
@@ -1116,17 +1292,37 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               <>
                 <header className="study-wb-head">
                   <div className="study-wb-title-row">
-                    {activeCourse.photoPreview && (
-                      <img src={activeCourse.photoPreview} alt={activeCourse.title} className="study-course-thumb" />
+                    {(activeCourse.photoPreview || (activeCourse.extraPhotos && activeCourse.extraPhotos.length > 0)) && (
+                      <div className="study-course-thumbs">
+                        {activeCourse.photoPreview && (
+                          <img src={activeCourse.photoPreview} alt={activeCourse.title} className="study-course-thumb" />
+                        )}
+                      </div>
                     )}
                     <div>
                       <p className="eyebrow">
                         {activeCourse.subject} · {dateLabel(activeCourse.updatedAt, language)}
                       </p>
                       <h2>{activeCourse.title}</h2>
+                      {activeCourse.sources && activeCourse.sources.length > 0 && (
+                        <div className="study-course-sources">
+                          {activeCourse.sources.slice(0, 4).map((src) => (
+                            <span key={src.id} className="study-source-tag">
+                              <Sym>{src.kind === "photo" ? "image" : src.kind === "library" ? "auto_stories" : src.kind === "note" ? "edit_note" : "description"}</Sym>
+                              {src.name}
+                            </span>
+                          ))}
+                          {activeCourse.sources.length > 4 && (
+                            <span className="study-source-tag">+{activeCourse.sources.length - 4}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="record-actions">
+                    <Btn kind="secondary" disabled={busyCourse} onClick={() => openEnrichCourseComposer(activeCourse)}>
+                      <Sym>note_add</Sym> {isFr ? "Ajouter notes / photos" : "Add notes / photos"}
+                    </Btn>
                     <select
                       aria-label={isFr ? "Statut du cours" : "Course mastery"}
                       className={`study-mastery-select is-${MASTERY_META[activeCourse.mastery].tone}`}
@@ -1139,9 +1335,16 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                         </option>
                       ))}
                     </select>
-                    <Btn kind="quiet" disabled={busyCourse} onClick={() => { void handleRegenerateCourseKit(activeCourse); }}>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={busyCourse}
+                      aria-label={isFr ? "Actualiser le cours" : "Refresh course"}
+                      title={isFr ? "Regénérer résumé & QCM" : "Regenerate summary & quiz"}
+                      onClick={() => { void handleRegenerateCourseKit(activeCourse); }}
+                    >
                       <Sym>refresh</Sym>
-                    </Btn>
+                    </button>
                     <button
                       type="button"
                       className="icon-button danger-icon"
@@ -1152,6 +1355,12 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                     </button>
                   </div>
                 </header>
+
+                {activeCourse.instructions && (
+                  <div className="study-note-callout">
+                    <strong>{isFr ? "Tes consignes :" : "Your notes:"}</strong> {activeCourse.instructions}
+                  </div>
+                )}
 
                 <div className="study-subtabs" role="tablist">
                   {([
@@ -1299,20 +1508,20 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               </>
             ) : (
               <Empty
-                icon="psychology"
-                title={isFr ? "Commence avec un cours ou une photo" : "Start with a course or photo"}
+                icon="menu_book"
+                title={isFr ? "Résume ton premier cours" : "Summarize your first course"}
                 text={
                   isFr
-                    ? "Prends une photo de ton cahier ou tableau, importe un fichier (PDF/DOCX) ou sélectionne un document de la Bibliothèque."
-                    : "Snap a photo of your notes, upload a PDF/DOCX, or pick from the Library."
+                    ? "Combine plusieurs photos de ton cahier, fichiers (PDF/DOCX), documents de la Bibliothèque et tes propres notes pour guider le résumé et les QCM."
+                    : "Combine photos, PDF/DOCX files, Library documents, and your own notes to guide summaries and quizzes."
                 }
                 action={
                   <div className="record-actions">
-                    <Btn onClick={() => setShowCourseImporter(true)}>
-                      <Sym>add_a_photo</Sym> {isFr ? "Photo / Fichier de cours" : "Photo / Course file"}
+                    <Btn onClick={() => openNewCourseComposer()}>
+                      <Sym>add</Sym> {isFr ? "Résumer un cours" : "Summarize a course"}
                     </Btn>
                     <Btn kind="secondary" onClick={() => setShowLibModal(true)}>
-                      <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+                      <Sym>auto_stories</Sym> {isFr ? "Depuis la Bibliothèque" : "From Library"}
                     </Btn>
                   </div>
                 }
@@ -1323,7 +1532,10 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       )}
 
       {showScheduleImporter && (
-        <Modal title={isFr ? "Déposer mon programme / emploi du temps" : "Upload weekly schedule"} onClose={() => setShowScheduleImporter(false)}>
+        <Modal
+          title={isFr ? "Déposer mon programme / emploi du temps" : "Upload weekly schedule"}
+          onClose={() => { if (!busySchedule) setShowScheduleImporter(false); }}
+        >
           <div className="form-stack">
             <div className="study-upload-bar">
               <button type="button" className="button button-primary" onClick={() => scheduleCameraRef.current?.click()} disabled={busySchedule}>
@@ -1340,14 +1552,23 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               <input ref={scheduleFolderRef} className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e) => { void handleScheduleFile(e); }} />
             </div>
 
-            {schedulePhoto && (
-              <div className="study-photo-preview">
-                <img src={schedulePhoto.previewUrl} alt={schedulePhoto.name} />
-                <div>
-                  <strong>{schedulePhoto.name}</strong>
-                  <small>{isFr ? "L’IA va lire les horaires, matières et contrôles sur la photo." : "AI will read sessions and tests from the photo."}</small>
-                </div>
-                <button type="button" className="icon-button" aria-label={isFr ? "Retirer la photo" : "Remove photo"} onClick={() => setSchedulePhoto(null)}>×</button>
+            {schedulePhotos.length > 0 && (
+              <div className="study-photo-grid">
+                {schedulePhotos.map((photo) => (
+                  <div key={photo.id} className="study-photo-tile">
+                    <img src={photo.previewUrl} alt={photo.name} />
+                    <span className="study-photo-tile-caption">{photo.name}</span>
+                    <button
+                      type="button"
+                      className="study-attach-remove"
+                      aria-label={isFr ? "Retirer la photo" : "Remove photo"}
+                      disabled={busySchedule}
+                      onClick={() => setSchedulePhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -1365,10 +1586,24 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               />
             </Field>
 
+            {scheduleStatus && (
+              <div className="study-modal-status is-loading" role="status">
+                <Sym>hourglass_top</Sym>
+                <span>{scheduleStatus}</span>
+              </div>
+            )}
+
+            {scheduleError && (
+              <div className="study-modal-status is-error" role="alert">
+                <Sym>error_outline</Sym>
+                <span>{scheduleError}</span>
+              </div>
+            )}
+
             <div className="form-actions">
-              <Btn kind="secondary" onClick={() => setShowScheduleImporter(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
-              <Btn disabled={busySchedule || (!scheduleInput.trim() && !schedulePhoto)} onClick={() => { void handleAnalyzeSchedule(); }}>
-                <Sym>auto_awesome</Sym> {busySchedule ? (isFr ? "Analyse en cours…" : "Analyzing…") : (isFr ? "Analyser le programme" : "Analyze schedule")}
+              <Btn kind="secondary" disabled={busySchedule} onClick={() => setShowScheduleImporter(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
+              <Btn disabled={busySchedule || (!scheduleInput.trim() && !schedulePhotos.length)} onClick={() => { void handleAnalyzeSchedule(); }}>
+                <Sym>auto_awesome</Sym> {busySchedule ? (isFr ? "Analyse…" : "Analyzing…") : (isFr ? "Analyser le programme" : "Analyze schedule")}
               </Btn>
             </div>
           </div>
@@ -1376,68 +1611,166 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       )}
 
       {showCourseImporter && (
-        <Modal title={isFr ? "Nouveau cours (Photo, fichier ou dossier)" : "New course (Photo, file or folder)"} onClose={() => setShowCourseImporter(false)}>
-          <form className="form-stack" onSubmit={(e) => { void handleCreateCourseKit(e); }}>
-            <div className="study-upload-bar">
-              <button type="button" className="button button-primary" onClick={() => courseCameraRef.current?.click()} disabled={busyCourse}>
-                <Sym>photo_camera</Sym> {isFr ? "Photo / Galerie" : "Photo / Gallery"}
-              </button>
-              <button type="button" className="button button-secondary" onClick={() => courseFileRef.current?.click()} disabled={busyCourse}>
-                <Sym>upload_file</Sym> {isFr ? "Fichier(s)" : "File(s)"}
-              </button>
-              <button type="button" className="button button-secondary" onClick={() => courseFolderRef.current?.click()} disabled={busyCourse}>
-                <Sym>folder_open</Sym> {isFr ? "Dossier" : "Folder"}
-              </button>
-              <Btn kind="quiet" onClick={() => { setShowCourseImporter(false); setShowLibModal(true); }}>
-                <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
-              </Btn>
-              <input ref={courseCameraRef} className="cache" type="file" accept="image/*" capture="environment" multiple onChange={(e) => { void handleCourseFile(e); }} />
-              <input ref={courseFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" multiple onChange={(e) => { void handleCourseFile(e); }} />
-              <input ref={courseFolderRef} className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e) => { void handleCourseFile(e); }} />
-            </div>
+        <Modal
+          title={editingCourseId ? (isFr ? "Enrichir ce cours" : "Add to this course") : (isFr ? "Résumer un cours" : "Summarize a course")}
+          onClose={() => { if (!busyCourse) setShowCourseImporter(false); }}
+        >
+          <form className="form-stack" noValidate onSubmit={(e) => { void handleCreateCourseKit(e); }}>
+            <div className="study-composer-section">
+              <div className="study-composer-label">
+                <span>{isFr ? "1. Ajoute tes supports (plusieurs possibles)" : "1. Add sources (multiple allowed)"}</span>
+                <small>{courseFiles.length + coursePhotos.length} {isFr ? "ajouté(s)" : "added"}</small>
+              </div>
+              <div className="study-upload-bar">
+                <button type="button" className="button button-primary" onClick={() => courseCameraRef.current?.click()} disabled={busyCourse || coursePhotos.length >= 4}>
+                  <Sym>photo_camera</Sym> {isFr ? "Photo" : "Photo"}
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => courseFileRef.current?.click()} disabled={busyCourse}>
+                  <Sym>upload_file</Sym> {isFr ? "Fichier(s)" : "File(s)"}
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => courseFolderRef.current?.click()} disabled={busyCourse}>
+                  <Sym>folder_open</Sym> {isFr ? "Dossier" : "Folder"}
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => setShowLibModal(true)} disabled={busyCourse}>
+                  <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+                </button>
+                <input ref={courseCameraRef} className="cache" type="file" accept="image/*" multiple onChange={(e) => { void handleCourseFile(e); }} />
+                <input ref={courseFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" multiple onChange={(e) => { void handleCourseFile(e); }} />
+                <input ref={courseFolderRef} className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e) => { void handleCourseFile(e); }} />
+              </div>
 
-            {coursePhoto && (
-              <div className="study-photo-preview">
-                <img src={coursePhoto.previewUrl} alt={coursePhoto.name} />
-                <div>
-                  <strong>{coursePhoto.name}</strong>
-                  <small>{isFr ? "Photo prête : résumé, schéma et QCM générés depuis l’image." : "Photo ready for summary, graph and quiz."}</small>
+              {(coursePhotos.length > 0 || courseFiles.length > 0) && (
+                <div className="study-attach-grid">
+                  {coursePhotos.length > 0 && (
+                    <div className="study-photo-grid">
+                      {coursePhotos.map((photo) => (
+                        <div key={photo.id} className="study-photo-tile">
+                          <img src={photo.previewUrl} alt={photo.name} />
+                          <span className="study-photo-tile-caption">{photo.name}</span>
+                          <button
+                            type="button"
+                            className="study-attach-remove"
+                            disabled={busyCourse}
+                            aria-label={isFr ? "Retirer cette photo" : "Remove photo"}
+                            onClick={() => setCoursePhotos((prev) => prev.filter((p) => p.id !== photo.id))}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {courseFiles.length > 0 && (
+                    <div className="study-attach-chips">
+                      {courseFiles.map((file) => (
+                        <div key={file.id} className="study-attach-chip">
+                          <Sym>{file.kind === "library" ? "auto_stories" : "description"}</Sym>
+                          <div className="study-attach-chip-copy">
+                            <strong>{file.name}</strong>
+                            <small>{file.kind === "library" ? (isFr ? "Bibliothèque" : "Library") : (isFr ? "Document" : "Document")} · {Math.max(1, Math.round(file.text.length / 1000))}k car.</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={busyCourse}
+                            aria-label={isFr ? "Retirer ce fichier" : "Remove file"}
+                            onClick={() => setCourseFiles((prev) => prev.filter((f) => f.id !== file.id))}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <button type="button" className="icon-button" aria-label={isFr ? "Retirer" : "Remove"} onClick={() => setCoursePhoto(null)}>×</button>
-              </div>
-            )}
-
-            {courseSourceName && !coursePhoto && (
-              <div className="study-source-line">
-                <Sym>description</Sym>
-                <span>{courseSourceName}</span>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="form-grid">
-              <Field label={isFr ? "Titre du cours" : "Course title"}>
-                <input value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} required maxLength={140} placeholder={isFr ? "Ex. Cinétique chimique" : "e.g. Kinetics"} />
+              <Field label={isFr ? "Titre (auto si vide)" : "Title (auto if blank)"}>
+                <input value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} maxLength={140} placeholder={isFr ? "Ex. Cinétique chimique" : "e.g. Kinetics"} />
               </Field>
               <Field label={isFr ? "Matière" : "Subject"}>
-                <input value={courseSubject} onChange={(e) => setCourseSubject(e.target.value)} maxLength={100} placeholder={isFr ? "Ex. Chimie" : "e.g. Chemistry"} />
+                <input
+                  list="study-subject-list"
+                  value={courseSubject}
+                  onChange={(e) => setCourseSubject(e.target.value)}
+                  maxLength={100}
+                  placeholder={isFr ? "Ex. Chimie" : "e.g. Chemistry"}
+                />
+                <datalist id="study-subject-list">
+                  {subjectSuggestions.map((subj) => <option key={subj} value={subj} />)}
+                </datalist>
               </Field>
             </div>
 
-            <Field label={coursePhoto ? (isFr ? "Précisions (facultatif)" : "Notes (optional)") : (isFr ? "Contenu / notes du cours" : "Course notes")}>
+            <Field label={isFr ? "2. Tes notes & consignes pour l’IA" : "2. Your notes & instructions for AI"}>
               <textarea
                 rows={4}
-                value={courseText}
-                onChange={(e) => setCourseText(e.target.value)}
-                required={!coursePhoto}
-                maxLength={24000}
-                placeholder={coursePhoto ? (isFr ? "Tu peux préciser le chapitre ou une question…" : "Optional context…") : (isFr ? "Colle le cours ou charge un fichier ci-dessus…" : "Paste notes or upload above…")}
+                value={courseNotes}
+                onChange={(e) => setCourseNotes(e.target.value)}
+                maxLength={12000}
+                placeholder={
+                  isFr
+                    ? "Écris tes notes de cours ou guide la génération : ex. « Résume simplement », « Insiste sur les formules », « Prépare des questions type examen »…"
+                    : "Write notes or tell the AI how to focus (e.g. simple summary, focus on formulas, exam-style quiz)…"
+                }
               />
             </Field>
 
+            <div className="study-composer-section">
+              <div className="study-composer-label">
+                <span>{isFr ? "3. Que veux-tu générer ?" : "3. What to generate?"}</span>
+              </div>
+              <div className="study-focus-pills" role="radiogroup" aria-label={isFr ? "Type de génération" : "Generation goal"}>
+                {([
+                  ["full", "auto_awesome", isFr ? "Kit complet" : "Full kit"],
+                  ["summary", "summarize", isFr ? "Résumé clair" : "Summary"],
+                  ["quiz", "quiz", isFr ? "QCM & cartes" : "Quiz & cards"],
+                ] as const).map(([id, icon, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={courseFocus === id}
+                    disabled={busyCourse}
+                    className={`study-focus-pill ${courseFocus === id ? "is-active" : ""}`}
+                    onClick={() => setCourseFocus(id)}
+                  >
+                    <Sym>{icon}</Sym>
+                    <span>{lbl}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {courseStatus && (
+              <div className="study-modal-status is-loading" role="status">
+                <Sym>hourglass_top</Sym>
+                <span>{courseStatus}</span>
+              </div>
+            )}
+
+            {courseError && (
+              <div className="study-modal-status is-error" role="alert">
+                <Sym>error_outline</Sym>
+                <span>{courseError}</span>
+              </div>
+            )}
+
             <div className="form-actions">
-              <Btn kind="secondary" onClick={() => setShowCourseImporter(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
-              <Btn type="submit" disabled={busyCourse || (!courseText.trim() && !coursePhoto)}>
-                <Sym>auto_awesome</Sym> {busyCourse ? (isFr ? "Génération…" : "Building…") : (isFr ? "Générer résumé & QCM" : "Generate kit")}
+              <Btn kind="secondary" disabled={busyCourse} onClick={() => setShowCourseImporter(false)}>{isFr ? "Fermer" : "Close"}</Btn>
+              <Btn type="submit" disabled={busyCourse || (!courseFiles.length && !coursePhotos.length && !courseNotes.trim())}>
+                <Sym>auto_awesome</Sym>{" "}
+                {busyCourse
+                  ? (isFr ? "Génération en cours…" : "Generating…")
+                  : editingCourseId
+                    ? (isFr ? "Mettre à jour le cours" : "Update course")
+                    : courseFocus === "summary"
+                      ? (isFr ? "Générer le résumé" : "Generate summary")
+                      : courseFocus === "quiz"
+                        ? (isFr ? "Générer le QCM" : "Generate quiz")
+                        : (isFr ? "Générer résumé & QCM" : "Generate kit")}
               </Btn>
             </div>
           </form>

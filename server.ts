@@ -27,10 +27,7 @@ function getGeminiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || "").trim();
   if (!apiKey) return null;
   if (!cachedAi || cachedKey !== apiKey) {
-    cachedAi = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-    });
+    cachedAi = new GoogleGenAI({ apiKey });
     cachedKey = apiKey;
   }
   return cachedAi;
@@ -297,38 +294,51 @@ async function generateStudyJson(
   subject: string,
   content: string,
   lang: "fr" | "en",
-  image?: { base64: string; mimeType: string },
+  images?: { base64: string; mimeType: string }[],
+  instructions?: string,
+  focus?: "full" | "summary" | "quiz",
 ): Promise<unknown> {
   const cleanLang = lang === "en" ? "English" : "français";
+  const focusHint =
+    focus === "summary"
+      ? "Priorité : produis un résumé très clair et complet, 5 points clés, 1 tableau récapitulatif et un schéma simple (garde 3 flashcards et 3 QCM courts)."
+      : focus === "quiz"
+        ? "Priorité : produis un résumé concis, 6 flashcards ciblées et 6 à 8 questions QCM précises avec explications."
+        : "Produis un kit d'apprentissage complet : résumé structuré, 5 points clés, 1-2 tableaux, graphe 5-7 nœuds, labo 3-4 étapes, 5 flashcards et 5 QCM.";
   const prompt =
     mode === "course"
       ? [
           `Langue de sortie : ${cleanLang}.`,
           `Matière : ${subject || "Générale"}. Titre du cours : ${title || "Cours"}.`,
-          "Analyse le cours (texte et/ou photo ci-jointe) et produis un kit d'apprentissage complet et rigoureux :",
+          focusHint,
+          instructions ? `Consignes personnelles de l'étudiant (À RESPECTER PRIORITAIREMENT) : ${instructions}` : "",
+          "Analyse l'ensemble des documents, notes et photos ci-joints pour produire un JSON rigoureux :",
           "- summary : résumé clair et pédagogique structuré en paragraphes concis",
-          "- keyTakeaways : 5 points essentiels à retenir pour l'examen",
-          "- tables : 1 à 2 tableaux comparatifs ou récapitulatifs (headers + rows cohérents)",
-          "- graph : carte conceptuelle interactive avec 5 à 7 nœuds reliés (ids courts c1, c2..., relation explicite, formule/règle si pertinent)",
-          "- interactiveLab : un simulateur / labo interactif adapté à la matière (3 à 4 étapes progressives + 1 paramètre manipulable avec curseur)",
-          "- flashcards : 5 à 6 cartes question/réponse",
-          "- quiz : 5 questions QCM avec exactement 4 options, correctIndex (0..3) et une explication pédagogique claire",
-          content ? `Contenu du cours :\n${content.slice(0, 14000)}` : "Lis attentivement la photo du cours fournie et extrais tout le contenu pédagogique.",
-        ].join("\n")
+          "- keyTakeaways : points essentiels à retenir pour l'examen",
+          "- tables : tableaux comparatifs ou récapitulatifs (headers + rows cohérents)",
+          "- graph : carte conceptuelle interactive (ids courts c1, c2..., relation explicite, formule/règle si pertinent)",
+          "- interactiveLab : simulateur adapté à la matière (étapes progressives + 1 paramètre manipulable avec curseur)",
+          "- flashcards : cartes question/réponse",
+          "- quiz : questions QCM avec exactement 4 options, correctIndex (0..3) et une explication claire",
+          content ? `Contenu et notes du cours :\n${content.slice(0, 16000)}` : "Lis attentivement toutes les photos du cours fournies et extrais tout le contenu pédagogique.",
+        ]
+          .filter(Boolean)
+          .join("\n")
       : [
           `Langue de sortie : ${cleanLang}.`,
           `Titre/Semaine : ${title || "Programme de la semaine"}.`,
-          "Extrais chaque cours, TD/TP, contrôle, examen ou séance de révision du programme (texte et/ou photo d'emploi du temps ci-jointe).",
+          "Extrais chaque cours, TD/TP, contrôle, examen ou séance de révision du programme (texte et/ou photo(s) d'emploi du temps ci-jointe(s)).",
           "Pour `kind`, utilise uniquement une de ces valeurs exactes : Cours, Contrôle, Examen, TD / TP, Révision.",
           "Pour `dayOrDate`, mets soit la date ISO YYYY-MM-DD si elle est connue, soit le jour et l'heure (ex. Lundi 10h).",
           "Ajoute un `advice` court avec la priorité de révision de la semaine.",
           content ? `Programme :\n${content.slice(0, 12000)}` : "Lis attentivement la photo de l'emploi du temps et extrais tous les créneaux, matières et examens.",
         ].join("\n");
 
-  const input = image
+  const validImages = (images ?? []).slice(0, 4);
+  const input = validImages.length
     ? [
         { type: "text" as const, text: prompt },
-        { type: "image" as const, data: image.base64, mime_type: image.mimeType },
+        ...validImages.map((img) => ({ type: "image" as const, data: img.base64, mime_type: img.mimeType })),
       ]
     : prompt;
 
@@ -406,9 +416,25 @@ async function startServer() {
     const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 140) : "";
     const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
     const lang = req.body?.language === "en" ? "en" : "fr";
-    const rawBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
-    const rawMime = typeof req.body?.imageMimeType === "string" ? req.body.imageMimeType.trim().toLowerCase() : "";
-    const hasImage = Boolean(rawBase64 && ALLOWED_IMAGE_MIMES.has(rawMime) && rawBase64.length <= 5_500_000);
+    const instructions = typeof req.body?.instructions === "string" ? req.body.instructions.trim().slice(0, 1500) : "";
+    const focus = req.body?.focus === "summary" || req.body?.focus === "quiz" ? req.body.focus : "full";
+    const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+    const validImages: { base64: string; mimeType: string }[] = [];
+    for (const img of rawImages.slice(0, 4)) {
+      const b64 = typeof img?.base64 === "string" ? img.base64.trim() : "";
+      const mime = typeof img?.mimeType === "string" ? img.mimeType.trim().toLowerCase() : "";
+      if (b64 && ALLOWED_IMAGE_MIMES.has(mime) && b64.length <= 5_500_000) {
+        validImages.push({ base64: b64, mimeType: mime });
+      }
+    }
+    if (!validImages.length) {
+      const rawBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
+      const rawMime = typeof req.body?.imageMimeType === "string" ? req.body.imageMimeType.trim().toLowerCase() : "";
+      if (rawBase64 && ALLOWED_IMAGE_MIMES.has(rawMime) && rawBase64.length <= 5_500_000) {
+        validImages.push({ base64: rawBase64, mimeType: rawMime });
+      }
+    }
+    const hasImage = validImages.length > 0;
 
     if (!mode || (!hasImage && content.length < 10) || content.length > 24000) {
       res.status(400).json({ error: "Fournis un contenu ou une photo de cours/programme valide." });
@@ -429,7 +455,9 @@ async function startServer() {
         subject,
         content,
         lang,
-        hasImage ? { base64: rawBase64, mimeType: rawMime } : undefined,
+        hasImage ? validImages : undefined,
+        instructions || undefined,
+        focus,
       );
       res.json({ modelUsed: MODEL, result });
     } catch (error) {

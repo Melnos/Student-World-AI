@@ -80,7 +80,28 @@ export function loadAppData(accountId: string): { data: AppData; error: string |
 }
 
 export function saveAppData(accountId: string, data: AppData): void {
-  window.localStorage.setItem(keyFor(accountId), JSON.stringify(data));
+  const key = keyFor(accountId);
+  try {
+    window.localStorage.setItem(key, JSON.stringify(data));
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED");
+    if (!isQuota || !data.studyCourses?.length) throw err;
+    // Drop embedded base64 thumbnails before losing any course summary or quiz
+    const slimmed: AppData = {
+      ...data,
+      studyCourses: data.studyCourses.map((course, idx) => {
+        if (idx === 0) {
+          const { extraPhotos: _extra, ...rest } = course;
+          return rest;
+        }
+        const { photoPreview: _thumb, extraPhotos: _extra, ...rest } = course;
+        return rest;
+      }),
+    };
+    window.localStorage.setItem(key, JSON.stringify(slimmed));
+  }
 }
 
 function isStoredAppData(value: unknown): value is Record<string, unknown> {

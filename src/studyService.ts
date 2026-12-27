@@ -29,56 +29,137 @@ function extractJsonBlock(raw: string): unknown {
   return JSON.parse(slice);
 }
 
-async function callStudyPackEndpoint<T>(payload: {
+export type StudyFocus = "full" | "summary" | "quiz";
+
+export type StudyImagePayload = {
+  base64: string;
+  mimeType: string;
+};
+
+type StudyPackRequest = {
   mode: "course" | "schedule";
   title: string;
   subject: string;
   content: string;
   language: "fr" | "en";
+  instructions?: string;
+  focus?: StudyFocus;
   imageBase64?: string;
   imageMimeType?: string;
-}): Promise<T> {
+  images?: StudyImagePayload[];
+};
+
+function createTimeoutController(ms: number): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(new DOMException("Timeout", "AbortError")), ms);
+  return {
+    signal: controller.signal,
+    cleanup: () => window.clearTimeout(timer),
+  };
+}
+
+async function callStudyPackEndpoint<T>(payload: StudyPackRequest): Promise<T> {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, "");
-  if (baseUrl && firebaseAuth?.currentUser) {
-    try {
-      const res = await backendRequest<{ result: T }>("/api/ai/study-pack", payload);
-      if (res && typeof res === "object" && "result" in res) return res.result;
-    } catch {
-      // Fallback to local route or /api/ai/chat below
-    }
-  }
+  const hasImage = Boolean(payload.imageBase64 || (payload.images && payload.images.length > 0));
+  const { signal, cleanup } = createTimeoutController(55000);
 
   try {
-    const response = await fetch("/api/ai/study-pack", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (response.ok) {
-      const json = (await response.json()) as { result?: T };
-      if (json?.result) return json.result;
-    } else if (payload.imageBase64) {
-      const errBody = await response.json().catch(() => ({} as { error?: string }));
-      throw new Error(errBody.error || "Impossible d'analyser cette photo pour le moment.");
+    if (baseUrl) {
+      if (!firebaseAuth?.currentUser) {
+        throw new Error(
+          payload.language === "fr"
+            ? "Votre session a expiré. Reconnectez-vous pour générer le résumé."
+            : "Your session expired. Please sign in again.",
+        );
+      }
+      try {
+        const res = await backendRequest<{ result: T }>("/api/ai/study-pack", payload, { signal });
+        if (res && typeof res === "object" && "result" in res && res.result) return res.result;
+        throw new Error(
+          payload.language === "fr"
+            ? "Le serveur a renvoyé une réponse vide. Réessaie."
+            : "Server returned an empty response. Please retry.",
+        );
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") {
+          throw new Error(
+            payload.language === "fr"
+              ? "La génération a pris trop de temps. Essaie avec moins de photos ou réessaie dans un instant."
+              : "Generation timed out. Try fewer photos or retry shortly.",
+          );
+        }
+        // Only fall back to /api/ai/chat for text-only if the route isn't available on an older backend
+        const msg = err instanceof Error ? err.message : "";
+        const canFallbackToChat = !hasImage && (msg.includes("404") || msg.toLowerCase().includes("not found"));
+        if (!canFallbackToChat) throw err;
+      }
+    } else {
+      const response = await fetch("/api/ai/study-pack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+      });
+      const contentType = response.headers.get("content-type") || "";
+      if (response.ok && contentType.includes("application/json")) {
+        const json = (await response.json()) as { result?: T; error?: string };
+        if (json?.result) return json.result;
+        throw new Error(
+          json?.error ||
+            (payload.language === "fr"
+              ? "Le serveur n’a renvoyé aucun résultat. Réessaie."
+              : "No result returned by server."),
+        );
+      }
+      if (contentType.includes("application/json")) {
+        const errBody = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(
+          errBody.error ||
+            (payload.language === "fr"
+              ? "Impossible de générer ce cours pour le moment."
+              : "Unable to generate this course right now."),
+        );
+      }
+      if (hasImage) {
+        throw new Error(
+          payload.language === "fr"
+            ? "L’analyse photo nécessite une connexion active au serveur IA. Réessaie dans un instant."
+            : "Photo analysis requires an active AI server connection.",
+        );
+      }
     }
   } catch (err) {
-    if (payload.imageBase64 && err instanceof Error && err.message.includes("photo")) throw err;
-    // Fallback to /api/ai/chat below for text inputs
+    if ((err as { name?: string })?.name === "AbortError") {
+      throw new Error(
+        payload.language === "fr"
+          ? "La génération a pris trop de temps. Réessaie ou réduis le nombre de fichiers."
+          : "Generation timed out. Please retry with fewer files.",
+      );
+    }
+    throw err;
+  } finally {
+    cleanup();
   }
 
-  if (payload.imageBase64 && (!payload.content || payload.content.trim().length < 10)) {
-    throw new Error("L'analyse photo nécessite une connexion active avec le serveur. Réessaie dans un instant ou ajoute une description courte.");
-  }
-
-  // Fallback via /api/ai/chat (compatible with any active backend deployment)
+  // Last-resort text-only fallback via /api/ai/chat
+  const focusHint =
+    payload.focus === "summary"
+      ? "Priorité : un résumé très clair, 5 points clés et 1 tableau récapitulatif (garde quiz/flashcards courts)."
+      : payload.focus === "quiz"
+        ? "Priorité : un résumé concis + 6 questions QCM précises + 5 flashcards."
+        : "Produis un kit complet (résumé, 5 points clés, 1-2 tableaux, schéma 5-7 nœuds, labo, 5 flashcards, 5 QCM).";
   const prompt =
     payload.mode === "course"
       ? [
           `Réponds STRICTEMENT en JSON valide sans texte autour (langue: ${payload.language}).`,
           `Matière : ${payload.subject || "Générale"}. Titre : ${payload.title || "Cours"}.`,
+          focusHint,
+          payload.instructions ? `Consignes de l'étudiant : ${payload.instructions}` : "",
           `Format JSON : {"summary":"...","keyTakeaways":["..."],"tables":[{"title":"...","headers":["..."],"rows":[["..."]]}],"graph":{"title":"...","nodes":[{"id":"c1","label":"...","summary":"...","formula":"...","group":"..."}],"edges":[{"from":"c1","to":"c2","relation":"..."}]},"interactiveLab":{"title":"...","subtitle":"...","stages":[{"title":"...","description":"...","equationOrRule":"..."}],"parameter":{"name":"...","unit":"...","min":0,"max":100,"step":5,"defaultValue":50,"effect":"..."}},"flashcards":[{"id":"f1","front":"...","back":"..."}],"quiz":[{"id":"q1","question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"..."}]}.`,
           `Contenu du cours :\n${payload.content.slice(0, 12500)}`,
-        ].join("\n")
+        ]
+          .filter(Boolean)
+          .join("\n")
       : [
           `Réponds STRICTEMENT en JSON valide sans texte autour (langue: ${payload.language}).`,
           `Programme (${payload.title || "Semaine"}) : extrais chaque cours, contrôle, examen, TD/TP ou révision.`,
@@ -227,16 +308,38 @@ export async function generateCourseKit(input: {
   subject: string;
   content: string;
   language: "fr" | "en";
+  instructions?: string;
+  focus?: StudyFocus;
   imageBase64?: string;
   imageMimeType?: string;
+  images?: StudyImagePayload[];
 }): Promise<StudyCourseKit> {
+  const cleanImages = (input.images ?? []).slice(0, 4).filter((img) => img.base64 && img.mimeType);
+  const firstImage =
+    cleanImages[0] ??
+    (input.imageBase64 && input.imageMimeType
+      ? { base64: input.imageBase64, mimeType: input.imageMimeType }
+      : undefined);
+  const cleanInstructions = input.instructions?.trim().slice(0, 1500);
+  // Fold instructions directly into content as well so older deployed backends still follow them
+  const combinedContent = [
+    cleanInstructions ? `Consignes de l'étudiant : ${cleanInstructions}` : "",
+    input.content.trim(),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 22000);
+
   const raw = await callStudyPackEndpoint<unknown>({
     mode: "course",
     title: input.title,
     subject: input.subject,
-    content: input.content,
+    content: combinedContent,
     language: input.language,
-    ...(input.imageBase64 ? { imageBase64: input.imageBase64, imageMimeType: input.imageMimeType } : {}),
+    ...(cleanInstructions ? { instructions: cleanInstructions } : {}),
+    ...(input.focus ? { focus: input.focus } : {}),
+    ...(firstImage ? { imageBase64: firstImage.base64, imageMimeType: firstImage.mimeType } : {}),
+    ...(cleanImages.length ? { images: cleanImages } : {}),
   });
   return sanitizeCourseKit(raw, input.title, input.subject);
 }
@@ -249,14 +352,22 @@ export async function analyzeWeeklySchedule(input: {
   language: "fr" | "en";
   imageBase64?: string;
   imageMimeType?: string;
+  images?: StudyImagePayload[];
 }): Promise<ScheduleAnalysisResult> {
+  const cleanImages = (input.images ?? []).slice(0, 4).filter((img) => img.base64 && img.mimeType);
+  const firstImage =
+    cleanImages[0] ??
+    (input.imageBase64 && input.imageMimeType
+      ? { base64: input.imageBase64, mimeType: input.imageMimeType }
+      : undefined);
   const raw = await callStudyPackEndpoint<Record<string, unknown>>({
     mode: "schedule",
     title: input.title,
     subject: "Programme",
     content: input.content,
     language: input.language,
-    ...(input.imageBase64 ? { imageBase64: input.imageBase64, imageMimeType: input.imageMimeType } : {}),
+    ...(firstImage ? { imageBase64: firstImage.base64, imageMimeType: firstImage.mimeType } : {}),
+    ...(cleanImages.length ? { images: cleanImages } : {}),
   });
   const rawItems = Array.isArray(raw?.items) ? raw.items : [];
   const items = rawItems
@@ -296,7 +407,7 @@ export async function compressStudyImage(file: File): Promise<CompressedStudyPho
       el.onerror = () => reject(new Error("Impossible de lire cette photo."));
       el.src = objectUrl;
     });
-    const maxDim = 1280;
+    const maxDim = 1024;
     const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
     const width = Math.max(1, Math.round((img.width || 800) * scale));
     const height = Math.max(1, Math.round((img.height || 600) * scale));
@@ -306,17 +417,17 @@ export async function compressStudyImage(file: File): Promise<CompressedStudyPho
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Impossible de préparer la photo.");
     ctx.drawImage(img, 0, 0, width, height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
     const base64 = dataUrl.split(",")[1] || "";
 
-    // Compact thumbnail preview for local storage
-    const thumbScale = Math.min(1, 360 / Math.max(width, height));
+    // Compact thumbnail preview for local storage (keeps quota light)
+    const thumbScale = Math.min(1, 220 / Math.max(width, height));
     const thumbCanvas = document.createElement("canvas");
     thumbCanvas.width = Math.max(1, Math.round(width * thumbScale));
     thumbCanvas.height = Math.max(1, Math.round(height * thumbScale));
     const thumbCtx = thumbCanvas.getContext("2d");
     if (thumbCtx) thumbCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
-    const previewUrl = thumbCtx ? thumbCanvas.toDataURL("image/jpeg", 0.72) : dataUrl;
+    const previewUrl = thumbCtx ? thumbCanvas.toDataURL("image/jpeg", 0.65) : dataUrl;
 
     return { name: file.name, previewUrl, base64, mimeType: "image/jpeg" };
   } finally {
@@ -373,6 +484,8 @@ export async function extractStudyFiles(inputFiles: FileList | File[]): Promise<
   label: string;
   text: string;
   photo: CompressedStudyPhoto | null;
+  photos: CompressedStudyPhoto[];
+  files: { name: string; text: string }[];
   fileCount: number;
   skippedCount: number;
 }> {
@@ -387,28 +500,33 @@ export async function extractStudyFiles(inputFiles: FileList | File[]): Promise<
 
   const chosen = supported.slice(0, 8);
   const textParts: string[] = [];
-  let firstPhoto: CompressedStudyPhoto | null = null;
+  const extractedFiles: { name: string; text: string }[] = [];
+  const photos: CompressedStudyPhoto[] = [];
   const processedNames: string[] = [];
 
   for (const file of chosen) {
     if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
-      const photo = await compressStudyImage(file);
-      if (!firstPhoto) firstPhoto = photo;
-      processedNames.push(file.name);
+      if (photos.length < 4) {
+        const photo = await compressStudyImage(file);
+        photos.push(photo);
+        processedNames.push(file.name);
+      }
       continue;
     }
 
     try {
       const [extracted] = await extractAssistantFiles([file]);
       if (extracted?.content.trim()) {
-        textParts.push(`=== ${file.name} ===\n${extracted.content.trim()}`);
+        const trimmed = extracted.content.trim();
+        textParts.push(`=== ${file.name} ===\n${trimmed}`);
+        extractedFiles.push({ name: file.name, text: trimmed });
         processedNames.push(file.name);
       }
     } catch {
-      if (file.name.toLowerCase().endsWith(".pdf") && !firstPhoto) {
+      if (file.name.toLowerCase().endsWith(".pdf") && photos.length < 4) {
         const scannedPhoto = await renderScannedPdfPage(file);
         if (scannedPhoto) {
-          firstPhoto = scannedPhoto;
+          photos.push(scannedPhoto);
           processedNames.push(file.name);
           continue;
         }
@@ -416,7 +534,7 @@ export async function extractStudyFiles(inputFiles: FileList | File[]): Promise<
     }
   }
 
-  if (!textParts.length && !firstPhoto) {
+  if (!textParts.length && !photos.length) {
     throw new Error("Impossible d’extraire du texte ou une image lisible depuis ces fichiers.");
   }
 
@@ -434,7 +552,9 @@ export async function extractStudyFiles(inputFiles: FileList | File[]): Promise<
   return {
     label,
     text: combinedText,
-    photo: firstPhoto,
+    photo: photos[0] ?? null,
+    photos,
+    files: extractedFiles,
     fileCount: processedNames.length,
     skippedCount: skippedCount + Math.max(0, supported.length - chosen.length),
   };

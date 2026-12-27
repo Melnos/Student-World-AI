@@ -916,16 +916,20 @@ export function getDailyLessons(code: LangCode, dateKey = todayKey()): LessonDef
   const rotatedThemes = seededShuffle(themeCards, daySeed);
   const rotatedUnits = seededShuffle(lang.lessons, daySeed ^ 0x9e3779b9);
 
-  const modes = [
-    { prefix: "Vocabulaire", xp: 20 },
-    { prefix: "Écoute & sens", xp: 25 },
-    { prefix: "Mise en situation", xp: 25 },
-    { prefix: "Sprint expressions", xp: 30 },
+  const tiers = [
+    { label: "Bases", xp: 20 },
+    { label: "Écoute & phrases", xp: 25 },
+    { label: "Défis mixtes", xp: 30 },
   ];
+
+  // Rank vocab from shortest/simplest words to richer expressions so lesson 1 starts easy
+  const sortedByDifficulty = (items: VocabPair[]) =>
+    [...items].sort((a, b) => a.target.trim().length - b.target.trim().length);
 
   const list: LessonDef[] = [];
   for (let slot = 0; slot < DAILY_LESSON_COUNT; slot++) {
-    const mode = modes[slot % modes.length]!;
+    const tierIdx = slot < 4 ? 0 : slot < 8 ? 1 : 2;
+    const tier = tiers[tierIdx]!;
     const slotNum = slot + 1;
     const slotSeed = hashSeed(`${code}:${dateKey}:slot:${slotNum}`);
 
@@ -933,16 +937,26 @@ export function getDailyLessons(code: LangCode, dateKey = todayKey()): LessonDef
     let tip = "";
     let pool: VocabPair[] = [];
 
-    if (slot < rotatedThemes.length) {
-      const th = rotatedThemes[slot]!;
-      title = `${mode.prefix} · ${th.title}`;
-      tip = th.tip;
-      const mixedExtra = seededShuffle(allStaticVocab, slotSeed).slice(0, 2);
-      pool = seededShuffle([...th.vocab, ...mixedExtra], slotSeed).slice(0, 5);
+    if (slot < 4) {
+      // Stage 1: short everyday words, gentle start
+      const th = rotatedThemes[slot % rotatedThemes.length]!;
+      const easyWords = sortedByDifficulty([...th.vocab, ...seededShuffle(allStaticVocab, slotSeed).slice(0, 4)]);
+      title = `${tier.label} · ${th.title}`;
+      tip = `Commence par des mots courts et fréquents (${th.title.toLowerCase()}). ${th.tip}`;
+      pool = easyWords.slice(0, 5);
+    } else if (slot < 8) {
+      // Stage 2: medium expressions and listening comprehension
+      const th = rotatedThemes[slot % rotatedThemes.length]!;
+      const mixedExtra = seededShuffle(allStaticVocab, slotSeed).slice(0, 3);
+      const ordered = sortedByDifficulty([...th.vocab, ...mixedExtra]);
+      title = `${tier.label} · ${th.title}`;
+      tip = `Passe aux expressions courtes et à l’écoute active. ${th.tip}`;
+      pool = seededShuffle(ordered.slice(1, 7), slotSeed).slice(0, 5);
     } else {
-      const u = rotatedUnits[(slot - rotatedThemes.length) % rotatedUnits.length]!;
+      // Stage 3: mixed challenges combining guided units and rotating themes
+      const u = rotatedUnits[(slot - 8) % rotatedUnits.length]!;
       const secondaryTheme = rotatedThemes[slot % rotatedThemes.length]!;
-      title = `Défi mixte · ${u.title} & ${secondaryTheme.title}`;
+      title = `${tier.label} · ${u.title}`;
       tip = `${u.tip} Combine les expressions de plusieurs thèmes.`;
       pool = seededShuffle([...u.vocab, ...secondaryTheme.vocab], slotSeed).slice(0, 5);
     }
@@ -955,7 +969,7 @@ export function getDailyLessons(code: LangCode, dateKey = todayKey()): LessonDef
       unitTitle: `Programme du jour (${dateKey})`,
       title,
       tip,
-      xp: mode.xp,
+      xp: tier.xp,
       vocab: pool,
       dialogue: d1 && d2
         ? [
@@ -1101,7 +1115,7 @@ export function findLessonById(lessonId: string): { lang: LangMeta; lesson: Less
 }
 
 export type Exercise =
-  | { kind: "mcq"; prompt: string; speakText?: string; options: string[]; answer: string; explain: string }
+  | { kind: "mcq"; prompt: string; speakText?: string; targetTerm?: string; optionsAreTarget?: boolean; options: string[]; answer: string; explain: string }
   | { kind: "listen"; prompt: string; speakText: string; options: string[]; answer: string; explain: string }
   | { kind: "build"; prompt: string; tokens: string[]; answer: string; explain: string }
   | { kind: "match"; prompt: string; pairs: VocabPair[]; explain: string }
@@ -1115,7 +1129,8 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef, variantSeed = 
   if (v.length >= 4) {
     out.push({
       kind: "mcq",
-      prompt: `Que signifie « ${v[0]!.target} » ?`,
+      prompt: "Que signifie cette expression ?",
+      targetTerm: v[0]!.target,
       speakText: v[0]!.target,
       options: seededShuffle([v[0]!.translation, v[1]!.translation, v[2]!.translation, v[3]!.translation], seed + 1),
       answer: v[0]!.translation,
@@ -1159,6 +1174,7 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef, variantSeed = 
       out.push({
         kind: "mcq",
         prompt: `Comment dit-on « ${phrase.translation} » en ${lang.name} ?`,
+        optionsAreTarget: true,
         options: seededShuffle(v.slice(0, 4).map((x) => x.target), seed + 4),
         answer: phrase.target,
         explain: `« ${phrase.translation} » se dit « ${phrase.target} ».`,

@@ -77,7 +77,7 @@ export default function LangueHub({
           <p className="eyebrow">Student World AI · Langues</p>
           <h1>Parcours de langues</h1>
           <p className="page-description">
-            {DAILY_LESSON_COUNT} nouvelles leçons variées chaque jour, avec écoute audio et exercices interactifs.
+            {DAILY_LESSON_COUNT} leçons progressives chaque jour : commence par les bases et débloque la suite étape par étape.
           </p>
         </div>
       </div>
@@ -144,14 +144,14 @@ export default function LangueHub({
         </div>
       </section>
 
-      {/* Daily 12 varied lessons */}
+      {/* Daily 12 progressive lessons (unlocked strictly 1 -> 12) */}
       <section className="card duo-daily-card">
         <div className="duo-path-head">
           <div>
-            <p className="eyebrow">{lang.flag} Renouvelé chaque jour</p>
+            <p className="eyebrow">{lang.flag} Progression automatique</p>
             <h2>Programme du jour · {DAILY_LESSON_COUNT} leçons</h2>
             <p className="muted small">
-              Des thèmes différents chaque jour pour ne jamais répéter les mêmes exercices.
+              Avance étape par étape : des mots simples aux phrases complètes. Chaque leçon débloque la suivante.
             </p>
           </div>
           <button type="button" className="button button-primary" onClick={() => startLesson(nextDaily.id)}>
@@ -162,19 +162,30 @@ export default function LangueHub({
         <div className="duo-daily-grid">
           {dailyLessons.map((lesson, idx) => {
             const done = state.completedLessonIds.includes(lesson.id);
+            const unlocked = done || idx === 0 || state.completedLessonIds.includes(dailyLessons[idx - 1]!.id);
+            const isCurrent = unlocked && !done;
             return (
               <button
                 key={lesson.id}
                 type="button"
-                className={`duo-daily-item ${done ? "is-done" : ""}`}
+                disabled={!unlocked}
+                className={`duo-daily-item ${done ? "is-done" : isCurrent ? "is-current" : "is-locked"}`}
                 onClick={() => startLesson(lesson.id)}
               >
-                <span className="duo-daily-num tabular-nums">{done ? "✓" : String(idx + 1).padStart(2, "0")}</span>
+                <span className="duo-daily-num tabular-nums">
+                  {done ? <Sym>check</Sym> : unlocked ? String(idx + 1).padStart(2, "0") : <Sym>lock</Sym>}
+                </span>
                 <span className="duo-daily-copy">
                   <strong>{lesson.title}</strong>
-                  <small>{done ? "Terminée · Rejouer une variante" : `+${lesson.xp} XP · 5 exercices`}</small>
+                  <small>
+                    {done
+                      ? "Terminée · Rejouer"
+                      : unlocked
+                        ? `Étape suivante · +${lesson.xp} XP`
+                        : "Termine d’abord la leçon précédente"}
+                  </small>
                 </span>
-                <Sym>chevron_right</Sym>
+                <Sym>{done ? "replay" : unlocked ? "play_arrow" : "lock"}</Sym>
               </button>
             );
           })}

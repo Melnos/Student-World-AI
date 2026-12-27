@@ -1,7 +1,7 @@
 export type ErrorContext = "auth" | "assistant" | "sync" | "upload" | "general";
 
 const TECHNICAL_PATTERN =
-  /firebase|supabase|render|vite_|cors_origin|econnrefused|unexpected token|internal server|non configuré|not configured|fonctions?\s+firebase|rôle sécurisé|\bhttp\s*\d{3}\b|auth\/[a-z-]+|api_key|permission_denied|resource_exhausted|\bbackend\b/i;
+  /firebase|supabase|render|vite_|cors_origin|econnrefused|unexpected token|internal server|non configuré|not configured|fonctions?\s+firebase|rôle sécurisé|\bhttp\s*\d{3}\b|auth\/[a-z-]+|api_key|permission_denied|resource_exhausted|\bbackend\b|mod[eè]les?\s+(disponibles?|ia)|aucun.*r[eé]pondu|gemini|openai/i;
 
 const NETWORK_PATTERN =
   /network-request-failed|failed to fetch|networkerror|load failed|err_network|err_internet|impossible de joindre|offline|hors ligne|fetch failed/i;

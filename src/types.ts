@@ -131,6 +131,12 @@ export type StudyCourseKit = {
   quiz: StudyQuizQuestion[];
 };
 
+export type StudyCourseSource = {
+  id: string;
+  name: string;
+  kind: "upload" | "library" | "photo" | "note";
+};
+
 export type StudyCourse = {
   id: string;
   title: string;
@@ -138,6 +144,9 @@ export type StudyCourse = {
   sourceKind: "upload" | "library" | "text" | "photo";
   sourceName?: string;
   photoPreview?: string;
+  extraPhotos?: string[];
+  sources?: StudyCourseSource[];
+  instructions?: string;
   libraryItemId?: string;
   excerpt: string;
   mastery: StudyMastery;
