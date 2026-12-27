@@ -289,7 +289,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
                   {m.text && <p>{m.text}</p>}
                   {attachment && !expired && <div className="chat-attachment" onClick={(e) => e.stopPropagation()}>
                     {url && attachment.contentType.startsWith("image/") ?
-                      <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={attachment.name} /><small>{attachment.name}</small></a> :
+                      <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={attachment.name} referrerPolicy="no-referrer" decoding="async" /><small>{attachment.name}</small></a> :
                       url ? <a href={url} target="_blank" rel="noreferrer" download={attachment.name}>{attachment.name} · Ouvrir</a> :
                       <button type="button" onClick={() => { void openAttachment(open.id, m); }}>{attachment.contentType.startsWith("image/") ? "Afficher la photo" : `Ouvrir ${attachment.name}`}</button>}
                   </div>}
@@ -341,7 +341,7 @@ export default function ChatPage({ account, shared, update, notify, context, onN
           {viewOnceModal.text && <p className="vo-modal-text">{viewOnceModal.text}</p>}
           {viewOnceModal.attachment && viewOnceModal.url && (
             viewOnceModal.attachment.contentType.startsWith("image/") ? (
-              <img className="vo-modal-img" src={viewOnceModal.url} alt={viewOnceModal.attachment.name} draggable={false} />
+              <img className="vo-modal-img" src={viewOnceModal.url} alt={viewOnceModal.attachment.name} draggable={false} referrerPolicy="no-referrer" decoding="async" />
             ) : (
               <a className="button button-secondary" href={viewOnceModal.url} target="_blank" rel="noreferrer">{viewOnceModal.attachment.name} · Ouvrir</a>
             )

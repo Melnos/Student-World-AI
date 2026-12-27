@@ -1,11 +1,17 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { passwordProblem, prefsOf } from "./accounts";
 import type { Account, Prefs } from "./accounts";
-import { updateCurrentPassword } from "./firebaseAuth";
+import {
+  cleanupPhoneRecaptcha,
+  confirmPhoneSmsVerification,
+  startPhoneSmsVerification,
+  updateCurrentPassword,
+} from "./firebaseAuth";
+import type { PhoneSmsSession } from "./firebaseAuth";
 import { FAMILIES, SPECIALTIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
-import { Avatar, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
+import { Avatar, Badge, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
 import { useTheme } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -28,6 +34,7 @@ const NAV_OPTIONS: { id: PageId; labelKey: string; icon: string }[] = [
   { id: "opportunites", labelKey: "opportunities", icon: "work_outline" },
   { id: "suivi-candidatures", labelKey: "applicationTracking", icon: "assignment" },
   { id: "calendrier", labelKey: "calendar", icon: "calendar_month" },
+  { id: "suivi-etudes", labelKey: "studyTracking", icon: "psychology" },
   { id: "bibliotheque", labelKey: "library", icon: "auto_stories" },
   { id: "espace-travail", labelKey: "workspace", icon: "edit_note" },
   { id: "assistant-ia", labelKey: "assistantIA", icon: "smart_toy" },
@@ -123,6 +130,52 @@ export default function SettingsHub({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [confirmResetLang, setConfirmResetLang] = useState(false);
+  const [smsPhone, setSmsPhone] = useState(account.phone ?? "");
+  const [smsCode, setSmsCode] = useState("");
+  const [smsSession, setSmsSession] = useState<PhoneSmsSession | null>(null);
+  const [smsSending, setSmsSending] = useState(false);
+  const [smsConfirming, setSmsConfirming] = useState(false);
+  const [smsError, setSmsError] = useState("");
+
+  useEffect(() => {
+    setSmsPhone(account.phone ?? "");
+  }, [account.phone]);
+
+  useEffect(() => () => cleanupPhoneRecaptcha(), []);
+
+  async function handleSendSmsCode() {
+    if (smsSending) return;
+    setSmsError("");
+    setSmsSending(true);
+    try {
+      const session = await startPhoneSmsVerification(smsPhone, "st-sms-recaptcha");
+      setSmsSession(session);
+      setSmsCode("");
+      notify(isFr ? "Code SMS envoyé ! Vérifie tes messages." : "SMS code sent! Check your messages.");
+    } catch (error) {
+      setSmsError(toUserErrorMessage(error, language, "auth"));
+    } finally {
+      setSmsSending(false);
+    }
+  }
+
+  async function handleConfirmSmsCode() {
+    if (!smsSession || smsConfirming) return;
+    setSmsError("");
+    setSmsConfirming(true);
+    try {
+      const verifiedPhone = await confirmPhoneSmsVerification(smsSession, smsCode);
+      patch({ phone: verifiedPhone, phoneVerified: true });
+      setSmsPhone(verifiedPhone);
+      setSmsSession(null);
+      setSmsCode("");
+      notify(isFr ? "Numéro de téléphone vérifié par SMS ✓" : "Phone number verified via SMS ✓");
+    } catch (error) {
+      setSmsError(toUserErrorMessage(error, language, "auth"));
+    } finally {
+      setSmsConfirming(false);
+    }
+  }
 
   const isFr = language === "fr";
   const roleLabel = account.role === "student"
@@ -208,7 +261,14 @@ export default function SettingsHub({
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "").trim();
-    const changes: Partial<Account> = { name: v("name"), phone: v("phone"), bio: v("bio") };
+    const nextPhone = v("phone");
+    const phoneChanged = nextPhone !== (account.phone ?? "").trim();
+    const changes: Partial<Account> = {
+      name: v("name"),
+      phone: nextPhone,
+      ...(phoneChanged ? { phoneVerified: false } : {}),
+      bio: v("bio"),
+    };
     if (account.student) {
       const field = resolveField(v("field"));
       if (!field) { notify(t("settingsChooseFieldError", language)); return; }
@@ -218,6 +278,60 @@ export default function SettingsHub({
     patch(changes);
     notify(t("settingsSaved", language));
   }
+
+  const smsVerificationBox = (
+    <div className="st-sms-box">
+      <div className="st-sms-head">
+        <div className="st-sms-title">
+          <span className="st-row-icon"><Sym>sms</Sym></span>
+          <div>
+            <strong>{isFr ? "Vérification du numéro par SMS" : "SMS phone verification"}</strong>
+            <small>{isFr ? "Format international requis (ex. +229 01 00 00 00 00 ou +33 6 12 34 56 78)." : "International format required (e.g. +1 555 123 4567)."}</small>
+          </div>
+        </div>
+        <Badge tone={account.phoneVerified ? "ok" : "warn"}>
+          <Sym>{account.phoneVerified ? "verified" : "info"}</Sym>{" "}
+          {account.phoneVerified ? (isFr ? "Vérifié par SMS" : "SMS verified") : (isFr ? "Non vérifié" : "Not verified")}
+        </Badge>
+      </div>
+      <div className="st-sms-controls">
+        <input
+          type="tel"
+          value={smsPhone}
+          onChange={(e) => { setSmsPhone(e.target.value); setSmsError(""); }}
+          placeholder="+229 01 00 00 00 00"
+          aria-label={t("settingsPhone", language)}
+          maxLength={30}
+        />
+        <Btn kind="secondary" disabled={smsSending || !smsPhone.trim()} onClick={() => { void handleSendSmsCode(); }}>
+          {smsSending ? (isFr ? "Envoi SMS…" : "Sending SMS…") : smsSession ? (isFr ? "Renvoyer le code" : "Resend code") : (isFr ? "Envoyer le code SMS" : "Send SMS code")}
+        </Btn>
+      </div>
+      {smsSession && (
+        <div className="st-sms-controls">
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={smsCode}
+            onChange={(e) => { setSmsCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setSmsError(""); }}
+            placeholder={isFr ? "Code à 6 chiffres reçu par SMS" : "6-digit SMS code"}
+            aria-label={isFr ? "Code de vérification SMS" : "SMS verification code"}
+            maxLength={6}
+          />
+          <Btn kind="primary" disabled={smsConfirming || smsCode.length < 6} onClick={() => { void handleConfirmSmsCode(); }}>
+            {smsConfirming ? (isFr ? "Vérification…" : "Verifying…") : (isFr ? "Valider le code SMS" : "Verify SMS code")}
+          </Btn>
+        </div>
+      )}
+      {smsError && (
+        <p className="st-sms-error" role="alert">
+          <Sym>error</Sym> <span>{smsError}</span>
+        </p>
+      )}
+      <div id="st-sms-recaptcha" />
+    </div>
+  );
 
   return (
     <div className="st-page">
@@ -345,6 +459,7 @@ export default function SettingsHub({
                     <Btn type="submit">{t("settingsSave", language)}</Btn>
                   </div>
                 </form>
+                {smsVerificationBox}
               </section>
             </>
           )}
@@ -620,17 +735,18 @@ export default function SettingsHub({
                   hint={account.email}
                   control={<span className="st-pill">{roleLabel}</span>}
                 />
-                <SettingRow
-                  icon="key"
-                  title={t("settingsResetPassword", language)}
-                  hint={isFr ? "Minimum 8 caractères recommandés." : "At least 8 characters recommended."}
-                  control={
-                    <Btn kind={showChangePassword ? "quiet" : "secondary"} onClick={() => setShowChangePassword((prev) => !prev)}>
-                      {showChangePassword ? (isFr ? "Fermer" : "Close") : (isFr ? "Modifier" : "Change")}
-                    </Btn>
-                  }
-                />
-              </div>
+                  <SettingRow
+                    icon="key"
+                    title={t("settingsResetPassword", language)}
+                    hint={isFr ? "Minimum 8 caractères recommandés." : "At least 8 characters recommended."}
+                    control={
+                      <Btn kind={showChangePassword ? "quiet" : "secondary"} onClick={() => setShowChangePassword((prev) => !prev)}>
+                        {showChangePassword ? (isFr ? "Fermer" : "Close") : (isFr ? "Modifier" : "Change")}
+                      </Btn>
+                    }
+                  />
+                </div>
+                {smsVerificationBox}
 
               {showChangePassword && (
                 <form

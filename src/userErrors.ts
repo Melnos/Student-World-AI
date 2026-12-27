@@ -80,6 +80,42 @@ export function toUserErrorMessage(
       : "An account already exists with this email using a different sign-in method.";
   }
 
+  if (/auth\/invalid-phone-number|auth\/missing-phone-number/i.test(raw)) {
+    return isFr
+      ? "Indique un numéro de téléphone international valide (ex. +22901000000 ou +33612345678)."
+      : "Please enter a valid international phone number (e.g. +33612345678).";
+  }
+
+  if (/auth\/invalid-verification-code|auth\/missing-verification-code/i.test(raw)) {
+    return isFr
+      ? "Le code SMS saisi est incorrect. Vérifie les 6 chiffres reçus."
+      : "The SMS code entered is incorrect. Please check the 6 digits you received.";
+  }
+
+  if (/auth\/code-expired/i.test(raw)) {
+    return isFr
+      ? "Ce code SMS a expiré. Demande l’envoi d’un nouveau code."
+      : "This SMS code has expired. Please request a new code.";
+  }
+
+  if (/auth\/credential-already-in-use|auth\/provider-already-linked/i.test(raw)) {
+    return isFr
+      ? "Ce numéro est déjà associé à un autre compte."
+      : "This phone number is already linked to another account.";
+  }
+
+  if (/auth\/operation-not-allowed|auth\/billing-not-enabled|auth\/quota-exceeded/i.test(raw)) {
+    return isFr
+      ? "La vérification par SMS n’est pas encore activée pour ce projet (active le fournisseur Téléphone dans la console d’authentification)."
+      : "SMS verification is not enabled yet for this project.";
+  }
+
+  if (/auth\/captcha-check-failed|auth\/unauthorized-domain/i.test(raw)) {
+    return isFr
+      ? "Ce domaine doit être autorisé pour la vérification SMS. Réessaie ou vérifie les domaines autorisés."
+      : "This domain must be authorized for SMS verification.";
+  }
+
   if (/401|unauthorized|expired token|session.*expir/i.test(raw)) {
     return isFr
       ? "Votre session a expiré. Veuillez vous reconnecter pour continuer."

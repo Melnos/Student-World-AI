@@ -142,7 +142,7 @@ export function LibraryReaderModal({
           ) : previewType === "pdf" ? (
             <iframe title={item.title} src={previewUrl} className="reader-iframe" />
           ) : previewType === "image" ? (
-            <img src={previewUrl} alt={item.title} className="reader-img" draggable={false} />
+            <img src={previewUrl} alt={item.title} className="reader-img" draggable={false} referrerPolicy="no-referrer" onError={() => setPreviewType("none")} />
           ) : previewType === "text" ? (
             <pre className="reader-text">{textContent}</pre>
           ) : (
@@ -331,6 +331,7 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
                   </div>
                   <div className="record-actions">
                     <Btn kind="secondary" onClick={() => setReadingItem(i)}>Lire</Btn>
+                    <Btn kind="secondary" onClick={() => onNavigate("suivi-etudes", `lib:${i.id}`)}>{language === "fr" ? "Étudier / QCM" : "Study / Quiz"}</Btn>
                     <Btn kind="quiet" disabled={savingId === i.id} onClick={() => { void toggleSaveInWorkspace(i); }}>
                       {saved ? "Dans mon espace" : "Enregistrer"}
                     </Btn>
@@ -362,6 +363,7 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
                 </div>
                 <div className="record-actions">
                   <Btn onClick={() => setReadingItem(i)}>Lire</Btn>
+                  <Btn kind="secondary" onClick={() => onNavigate("suivi-etudes", `lib:${i.id}`)}>{language === "fr" ? "Étudier / QCM" : "Study / Quiz"}</Btn>
                   <Btn kind="secondary" disabled={savingId === i.id} onClick={() => { void toggleSaveInWorkspace(i); }}>
                     {savingId === i.id ? "Enregistrement…" : saved ? "Dans mon espace ✓" : "Enregistrer dans mon espace"}
                   </Btn>

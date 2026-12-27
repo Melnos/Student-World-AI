@@ -50,8 +50,10 @@ const LearningPage = lazy(() => import("./LearningPage"));
 const AdvancementToasts = lazy(() => import("./Progress").then((m) => ({ default: m.AdvancementToasts })));
 const ProgressionPage = lazy(() => import("./Progress").then((m) => ({ default: m.ProgressionPage })));
 const SettingsHub = lazy(() => import("./SettingsHub"));
+const StudyHub = lazy(() => import("./StudyHub"));
 const WorkspaceHub = lazy(() => import("./WorkspaceHub"));
 const MobileBottomNav = lazy(() => import("./MobileBottomNav"));
+import ErrorBoundary from "./components/ErrorBoundary";
 import { askAssistant } from "./assistant";
 import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, MAX_EXTRACTED_TEXT } from "./assistantFiles";
 import type { AssistantAttachment } from "./assistantFiles";
@@ -73,6 +75,7 @@ const navigation: { title: string; items: { id: PageId; label: string; icon: str
       { id: "opportunites", label: "opportunities", icon: "work_outline" },
       { id: "suivi-candidatures", label: "applicationTracking", icon: "assignment" },
       { id: "calendrier", label: "calendar", icon: "calendar_month" },
+      { id: "suivi-etudes", label: "studyTracking", icon: "psychology" },
       { id: "bibliotheque", label: "library", icon: "auto_stories" },
       { id: "espace-travail", label: "workspace", icon: "edit_note" },
       { id: "assistant-ia", label: "assistantIA", icon: "smart_toy" },
@@ -152,6 +155,7 @@ const pageTitleKeys: Partial<Record<PageId, string>> = {
   "suivi-candidatures": "applicationTracking",
   concours: "competitionNav",
   calendrier: "calendar",
+  "suivi-etudes": "studyTracking",
   bibliotheque: "library",
   "espace-travail": "workspace",
   "assistant-ia": "assistantIA",
@@ -607,6 +611,9 @@ function Dashboard({
     .filter((application) => application.deadline && application.status !== "Refusée" && application.status !== "Acceptée")
     .sort((a, b) => a.deadline.localeCompare(b.deadline))
     .slice(0, 3);
+  const studySchedule = data.studySchedule ?? [];
+  const studyCourses = data.studyCourses ?? [];
+  const studyReviewItems = studySchedule.filter((s) => s.mastery !== "maitrise" || s.kind === "Contrôle" || s.kind === "Examen").slice(0, 3);
 
   return (
     <>
@@ -624,18 +631,18 @@ function Dashboard({
         <div>
           <span className="banner-kicker">Ton espace, ton rythme</span>
           <h2>Fais avancer tes projets, une étape à la fois.</h2>
-          <p>Retrouve ici tes dossiers, tes dates clés et les étudiants prêts à s’entraider.</p>
+          <p>Retrouve ici tes dossiers, tes révisions et les étudiants prêts à s’entraider.</p>
         </div>
-        <button className="banner-button" type="button" onClick={() => onNavigate("opportunites")}>
-          Explorer les opportunités <span aria-hidden="true">→</span>
+        <button className="banner-button" type="button" onClick={() => onNavigate("suivi-etudes")}>
+          Suivi d’études & QCM <span aria-hidden="true">→</span>
         </button>
         <span className="banner-sun" aria-hidden="true"><Sym>wb_sunny</Sym></span>
       </section>
       <section className="stats-grid" aria-label="Résumé de ton activité">
         <StatCard label="Mes candidatures" value={data.applications.length} icon="▤" detail="dossiers suivis" />
         <StatCard label="Dates à venir" value={deadlines.length} icon="▦" detail="prochaines échéances" />
+        <StatCard label="Sujets à réviser" value={studySchedule.filter((s) => s.mastery !== "maitrise").length} icon="psychology" detail={`${studyCourses.length} cours interactif(s)`} />
         <StatCard label="Demandes d’entraide" value={data.aidRequests.length} icon="♡" detail="dans la communauté" />
-        <StatCard label="Offres à vérifier" value={data.opportunityProposals.length} icon="◎" detail="proposées par toi" />
       </section>
       <div className="dashboard-grid">
         <section className="card">
@@ -657,10 +664,29 @@ function Dashboard({
             <EmptyState icon="▦" title="Ton agenda est libre pour le moment" description="Ajoute une candidature ou une date importante pour la retrouver ici." action={<ActionButton kind="secondary" onClick={() => onNavigate("suivi-candidatures")}>Ajouter une candidature</ActionButton>} />
           )}
         </section>
+        <section className="card">
+          <div className="section-title-row">
+            <div><p className="eyebrow">Programme & révisions</p><h2>Suivi d’études de la semaine</h2></div>
+            <button type="button" className="text-button" onClick={() => onNavigate("suivi-etudes")}>Ouvrir le suivi →</button>
+          </div>
+          {studyReviewItems.length ? (
+            <div className="deadline-list">
+              {studyReviewItems.map((item) => (
+                <div className="deadline-row" key={item.id}>
+                  <span className="date-tile"><Sym>{item.mastery === "non-compris" ? "warning" : "menu_book"}</Sym></span>
+                  <span className="deadline-copy"><strong>{item.topic}</strong><small>{item.subject} · {item.kind} · {item.dayOrDate || "Cette semaine"}</small></span>
+                  <span className={`study-mastery-badge is-${item.mastery}`}>{item.mastery === "non-compris" ? "Pas compris" : item.mastery === "a-reviser" ? "À réviser" : "Maîtrisé"}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon="psychology" title="Dépose ton programme de la semaine" description="Importe ton emploi du temps ou tes cours pour générer des résumés, graphes et QCM interactifs." action={<ActionButton kind="secondary" onClick={() => onNavigate("suivi-etudes")}>Démarrer mes révisions</ActionButton>} />
+          )}
+        </section>
         <section className="card momentum-card">
           <p className="eyebrow">Pour toi</p>
           <h2>Un bon réseau commence par une question.</h2>
-          <p>Besoin d’un conseil pour préparer un dossier ou trouver une ressource ? La communauté peut t’aider.</p>
+          <p>Besoin d’un conseil pour préparer un examen, comprendre un cours ou trouver une ressource ? La communauté peut t’aider.</p>
           <ActionButton kind="secondary" onClick={() => onNavigate("communaute")}>Voir l’entraide <span aria-hidden="true">→</span></ActionButton>
           <div className="momentum-art" aria-hidden="true"><Sym>add</Sym><Sym>auto_awesome</Sym><Sym>circle</Sym></div>
         </section>
@@ -858,6 +884,9 @@ function CalendarPage({
     ...data.applications.filter((item) => item.deadline).map((item) => ({ id: item.id, title: item.title, date: item.deadline, label: "Candidature" })),
     ...data.contests.map((item) => ({ id: item.id, title: item.title, date: item.date, label: "Concours" })),
     ...data.calendarEntries.map((item) => ({ id: item.id, title: item.title, date: item.date, label: "Personnel" })),
+    ...(data.studySchedule ?? [])
+      .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.dayOrDate))
+      .map((item) => ({ id: item.id, title: `${item.subject} : ${item.topic}`, date: item.dayOrDate, label: item.kind })),
   ];
   const firstDay = new Date(year, monthIndex, 1).getDay();
   const offset = (firstDay + 6) % 7;
@@ -1133,7 +1162,7 @@ function AssistantPage({
   );
 }
 
-const NEW_IDS: PageId[] = ["inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "apprentissage-langues", "lecon-langue", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
+const NEW_IDS: PageId[] = ["suivi-etudes", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "apprentissage-langues", "lecon-langue", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
 const allPageIds: PageId[] = [...(Object.keys(pageCopy) as PageId[]), ...NEW_IDS];
 const AUTH_PAGES: PageId[] = ["connexion", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email"];
 const ROLE_TITLES: Partial<Record<PageId, string>> = {
@@ -1398,7 +1427,7 @@ function App() {
 
   const pageLoader = <main className="page-loading" role="status"><div className="spinner" aria-hidden="true" /><p>{language === "fr" ? "Chargement…" : "Loading…"}</p></main>;
 
-  if (page === "accueil") return <LandingPage onNavigate={navigate} />;
+  if (page === "accueil") return <ErrorBoundary scope="root"><LandingPage onNavigate={navigate} /></ErrorBoundary>;
 
   if (!account) {
     if (!sharedLoaded && !AUTH_PAGES.includes(page)) {
@@ -1406,9 +1435,11 @@ function App() {
     }
     if (!AUTH_PAGES.includes(page)) return null;
     return (
-      <Suspense fallback={pageLoader}>
-        <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />
-      </Suspense>
+      <ErrorBoundary scope="root">
+        <Suspense fallback={pageLoader}>
+          <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
   if (AUTH_PAGES.includes(page) || REDIRECTS[page] || !canAccess(account.role, page)) return null;
@@ -1418,31 +1449,33 @@ function App() {
 
   if (account.role !== "student") {
     return (
-      <ThemeProvider>
-        <Suspense fallback={pageLoader}>
-          <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
-            {page === "espace-organisation" && <OrgDashboard {...sp} />}
-            {page === "organisation-profil" && <OrgProfile {...sp} />}
-            {page === "organisation-publier" && <OrgPublish {...sp} />}
-            {page === "organisation-offres" && <OrgOffers {...sp} />}
-            {page === "candidatures-recues" && <OrgApplications {...sp} />}
-            {page === "organisation-statistiques" && <OrgStats {...sp} />}
-            {page === "organisation-notifications" && <OrgNotifications {...sp} />}
-            {(page === "organisation-parametres" || page === "admin-parametres") && <SettingsHub {...sp} />}
-            {page === "messages" && <ChatPage {...sp} context={context} />}
-            {page === "administration" && <AdminDashboard {...sp} />}
-            {page === "admin-utilisateurs" && <AdminUsers {...sp} />}
-            {page === "admin-organisations" && <AdminOrgs {...sp} />}
-            {page === "admin-validation" && <AdminValidation {...sp} />}
-            {page === "admin-signalements" && <AdminReports {...sp} />}
-            {page === "admin-statistiques" && <AdminStats {...sp} />}
-            {page === "admin-journal" && <AdminLog {...sp} />}
-            {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
-            {page === "admin-outils" && <SuperTools {...sp} />}
-          </RoleShell>
-          {notice && <div className="toast" role="status">{notice}</div>}
-        </Suspense>
-      </ThemeProvider>
+      <ErrorBoundary scope="root">
+        <ThemeProvider>
+          <Suspense fallback={pageLoader}>
+            <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
+              {page === "espace-organisation" && <OrgDashboard {...sp} />}
+              {page === "organisation-profil" && <OrgProfile {...sp} />}
+              {page === "organisation-publier" && <OrgPublish {...sp} />}
+              {page === "organisation-offres" && <OrgOffers {...sp} />}
+              {page === "candidatures-recues" && <OrgApplications {...sp} />}
+              {page === "organisation-statistiques" && <OrgStats {...sp} />}
+              {page === "organisation-notifications" && <OrgNotifications {...sp} />}
+              {(page === "organisation-parametres" || page === "admin-parametres") && <SettingsHub {...sp} />}
+              {page === "messages" && <ChatPage {...sp} context={context} />}
+              {page === "administration" && <AdminDashboard {...sp} />}
+              {page === "admin-utilisateurs" && <AdminUsers {...sp} />}
+              {page === "admin-organisations" && <AdminOrgs {...sp} />}
+              {page === "admin-validation" && <AdminValidation {...sp} />}
+              {page === "admin-signalements" && <AdminReports {...sp} />}
+              {page === "admin-statistiques" && <AdminStats {...sp} />}
+              {page === "admin-journal" && <AdminLog {...sp} />}
+              {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
+              {page === "admin-outils" && <SuperTools {...sp} />}
+            </RoleShell>
+            {notice && <div className="toast" role="status">{notice}</div>}
+          </Suspense>
+        </ThemeProvider>
+      </ErrorBoundary>
     );
   }
 
@@ -1453,68 +1486,73 @@ function App() {
   const applications = data.applications.length;
 
   return (
-    <ThemeProvider>
-      <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
-          <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
-          <div className="app-main">
-            <header className="app-topbar">
-              <div className="mobile-brand"><span className="brand-mark"><SiteLogo /></span><strong>Student World AI</strong></div>
-              <span className="topbar-context">{copyTitle}</span>
-              <Suspense fallback={null}>
-                <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
-              </Suspense>
-              <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
-                <span>{account.name}</span>
-                <Avatar name={account.name} photo={account.photo} size={32} />
-              </button>
-              <button type="button" className="icon-button topbar-logout" onClick={logoutNow} aria-label="Se déconnecter" title="Se déconnecter">
-                <Icon>logout</Icon>
-              </button>
-            </header>
-            <main className="page-content" key={`${page}-${context}`}>
-              {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
-              <Suspense fallback={pageLoader}>
-                {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
-                {page === "opportunites" && <OpportunitiesPage data={data} ownerId={account.id} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
-                {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
-                {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
-                {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}
-                {page === "bibliotheque" && <LibraryHub {...sp} />}
-                {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
-                {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
-                {page === "communaute" && <HelpHub {...sp} />}
+    <ErrorBoundary scope="root">
+      <ThemeProvider>
+        <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
+            <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
+            <div className="app-main">
+              <header className="app-topbar">
+                <div className="mobile-brand"><span className="brand-mark"><SiteLogo /></span><strong>Student World AI</strong></div>
+                <span className="topbar-context">{copyTitle}</span>
+                <Suspense fallback={null}>
+                  <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
+                </Suspense>
+                <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
+                  <span>{account.name}</span>
+                  <Avatar name={account.name} photo={account.photo} size={32} />
+                </button>
+                <button type="button" className="icon-button topbar-logout" onClick={logoutNow} aria-label="Se déconnecter" title="Se déconnecter">
+                  <Icon>logout</Icon>
+                </button>
+              </header>
+              <main className="page-content" key={`${page}-${context}`}>
+                {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
+                <ErrorBoundary scope="page" resetKey={`${page}-${context}`}>
+                  <Suspense fallback={pageLoader}>
+                    {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
+                    {page === "opportunites" && <OpportunitiesPage data={data} ownerId={account.id} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
+                    {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
+                    {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
+                    {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}
+                    {page === "suivi-etudes" && <StudyHub account={account} shared={shared} data={data} updateData={updateData} notify={notify} onNavigate={navigate} context={context} />}
+                    {page === "bibliotheque" && <LibraryHub {...sp} />}
+                    {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
+                    {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
+                    {page === "communaute" && <HelpHub {...sp} />}
 
-                {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
-                {page === "lecon-langue" && <LearningPage ownerId={account.id} lessonId={context} audioRate={prefs.audioRate ?? 0.95} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
+                    {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
+                    {page === "lecon-langue" && <LearningPage ownerId={account.id} lessonId={context} audioRate={prefs.audioRate ?? 0.95} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
 
-                {page === "messages" && <ChatPage {...sp} context={context} />}
-                {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
-                {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
-                {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
-              </Suspense>
-              <footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer>
-            </main>
-          </div>
-          <Suspense fallback={null}>
-            <MobileBottomNav
-              page={page}
-              allItems={navigation.flatMap((g) => g.items)}
-              frequencies={getNavFrequencies()}
-              navOrder={prefs.navOrder ?? "frequent"}
-              pinnedIds={prefs.mobileNav ?? []}
-              unreadMessages={unreadCount(shared, account.id)}
-              onNavigate={navigate}
-              onLogout={logoutNow}
-            />
-          </Suspense>
-          {page === "progression" && (
+                    {page === "messages" && <ChatPage {...sp} context={context} />}
+                    {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
+                    {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
+                    {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
+                  </Suspense>
+                </ErrorBoundary>
+                <footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer>
+              </main>
+            </div>
             <Suspense fallback={null}>
-              <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
+              <MobileBottomNav
+                page={page}
+                allItems={navigation.flatMap((g) => g.items)}
+                frequencies={getNavFrequencies()}
+                navOrder={prefs.navOrder ?? "frequent"}
+                pinnedIds={prefs.mobileNav ?? []}
+                unreadMessages={unreadCount(shared, account.id)}
+                onNavigate={navigate}
+                onLogout={logoutNow}
+              />
             </Suspense>
-          )}
-          {notice && <div className="toast" role="status">{notice}</div>}
-      </div>
-    </ThemeProvider>
+            {page === "progression" && (
+              <Suspense fallback={null}>
+                <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
+              </Suspense>
+            )}
+            {notice && <div className="toast" role="status">{notice}</div>}
+        </div>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }
 

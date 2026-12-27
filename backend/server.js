@@ -25,6 +25,14 @@ function parseAllowedOrigins() {
 }
 
 const allowedOrigins = parseAllowedOrigins();
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  next();
+});
 app.use(cors({
   origin(origin, callback) {
     if (!origin) return callback(null, true);
@@ -34,6 +42,22 @@ app.use(cors({
   },
 }));
 app.use(express.json({ limit: "1mb" }));
+
+const aiBuckets = new Map();
+function rateLimitAi(req, res, next) {
+  const key = req.user?.uid || req.ip || "anon";
+  const now = Date.now();
+  const bucket = aiBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    aiBuckets.set(key, { count: 1, resetAt: now + 60000 });
+    return next();
+  }
+  if (bucket.count >= 25) {
+    return res.status(429).json({ error: "Trop de requêtes en une minute. Patiente quelques instants." });
+  }
+  bucket.count += 1;
+  return next();
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -207,7 +231,7 @@ function isRetryableError(statusCode) {
 
 /* ── Point de terminaison IA ────────────────────────────────────────────── */
 
-app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res) => {
+app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, rateLimitAi, async (req, res) => {
   const messages = req.body?.messages;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 20 ||
       !messages.every((message) => message && ["user", "assistant"].includes(message.role) &&
@@ -303,6 +327,82 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, async (req, res
   }
 
   return res.status(502).json({ error: "Tous les fournisseurs IA ont échoué. Réessaie plus tard." });
+});
+
+app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimitAi, async (req, res) => {
+  const mode = req.body?.mode === "schedule" ? "schedule" : req.body?.mode === "course" ? "course" : null;
+  const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 180) : "";
+  const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 140) : "";
+  const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  const lang = req.body?.language === "en" ? "en" : "fr";
+
+  if (!mode || !content || content.length < 10 || content.length > 24000) {
+    return res.status(400).json({ error: "Fournis un contenu de cours ou de programme valide (10 à 24 000 caractères)." });
+  }
+  if (aiProviders.providers.length === 0) {
+    return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
+  }
+
+  const prompt = mode === "course"
+    ? [
+        `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
+        `Matière : ${subject || "Générale"}. Titre : ${title || "Cours"}.`,
+        `Schéma attendu : {"summary":"string","keyTakeaways":["string"],"tables":[{"title":"string","headers":["string"],"rows":[["string"]]}],"graph":{"title":"string","nodes":[{"id":"c1","label":"string","summary":"string","formula":"string","group":"string"}],"edges":[{"from":"c1","to":"c2","relation":"string"}]},"interactiveLab":{"title":"string","subtitle":"string","stages":[{"title":"string","description":"string","equationOrRule":"string"}],"parameter":{"name":"string","unit":"string","min":0,"max":100,"step":5,"defaultValue":50,"effect":"string"}},"flashcards":[{"id":"f1","front":"string","back":"string"}],"quiz":[{"id":"q1","question":"string","options":["A","B","C","D"],"correctIndex":0,"explanation":"string"}]}.`,
+        "Produis 5 keyTakeaways, 1-2 tableaux, 5-7 nœuds graph reliés, 3-4 étapes de simulateur, 5 flashcards et 5 questions QCM à 4 options.",
+        `Cours :\n${content.slice(0, 13000)}`
+      ].join("\n")
+    : [
+        `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
+        `Semaine / Titre : ${title || "Programme de la semaine"}.`,
+        `Schéma attendu : {"items":[{"subject":"string","topic":"string","dayOrDate":"string","kind":"Cours|Contrôle|Examen|TD / TP|Révision","notes":"string"}],"advice":"string"}.`,
+        `Programme :\n${content.slice(0, 12000)}`
+      ].join("\n");
+
+  let attempts = 0;
+  while (attempts < aiProviders.providers.length) {
+    const provider = aiProviders.getCurrent();
+    if (!provider || (provider.kind !== "gemini" && !isAllowedAiUrl(provider.baseUrl))) {
+      aiProviders.next();
+      attempts++;
+      continue;
+    }
+    const model = provider.model;
+    try {
+      let rawText = "";
+      if (provider.kind === "gemini" && provider.client) {
+        const interaction = await provider.client.interactions.create({
+          model,
+          input: prompt,
+          system_instruction: "Tu es l'assistant académique officiel de Student World AI. Réponds uniquement avec du JSON valide.",
+          store: false,
+          response_format: { type: "text", mime_type: "application/json" }
+        });
+        rawText = interaction.output_text || "";
+      } else {
+        const base = new URL(provider.baseUrl);
+        const response = await fetch(`${base.toString().replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
+          body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }] }),
+          signal: AbortSignal.timeout(35000)
+        });
+        if (!response.ok) {
+          if (isRetryableError(response.status)) { aiProviders.next(); attempts++; continue; }
+          return res.status(502).json({ error: "Le fournisseur IA n'a pas pu générer le module d'étude." });
+        }
+        const json = await response.json();
+        rawText = json.choices?.[0]?.message?.content || "";
+      }
+      const cleaned = rawText.trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/, "");
+      const parsed = JSON.parse(cleaned);
+      return res.json({ modelUsed: model, result: parsed });
+    } catch (err) {
+      console.error("study-pack error:", err?.message || err);
+      aiProviders.next();
+      attempts++;
+    }
+  }
+  return res.status(502).json({ error: "L'analyse n'a pas pu aboutir pour le moment. Réessaie dans quelques instants." });
 });
 
 function requireDatabase(res) {

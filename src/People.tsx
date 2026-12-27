@@ -104,6 +104,7 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
           <dt>{tr("peoplePhone")}</dt>
           <dd className="detail-value-row">
             <span>{primaryNumber || tr("peopleNotProvided")}</span>
+            {person.phoneVerified && primaryNumber && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
             {primaryNumber && <CopyValue value={primaryNumber} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
           </dd>
 
@@ -331,6 +332,7 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
                     <dt>{tr("peoplePhone")}</dt>
                     <dd className="detail-value-row">
                       <span>{num || tr("peopleNotProvided")}</span>
+                      {a.phoneVerified && num && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
                       {num && <CopyValue value={num} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
                     </dd>
 

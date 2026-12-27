@@ -40,6 +40,8 @@ export const emptyAppData: AppData = {
     referenceLanguage: "fr",
     progress: [],
   },
+  studySchedule: [],
+  studyCourses: [],
 };
 
 export function loadAppData(accountId: string): { data: AppData; error: string | null } {
@@ -60,6 +62,8 @@ export function loadAppData(accountId: string): { data: AppData; error: string |
       data: {
         ...emptyAppData,
         ...legacy,
+        studySchedule: Array.isArray(legacy.studySchedule) ? legacy.studySchedule : [],
+        studyCourses: Array.isArray(legacy.studyCourses) ? legacy.studyCourses : [],
         preferences: {
           ...emptyAppData.preferences,
           ...(isRecord(legacy.preferences) ? legacy.preferences : {}),
@@ -97,6 +101,8 @@ function isStoredAppData(value: unknown): value is Record<string, unknown> {
     "documents",
     "studyGroups",
     "readNotificationIds",
+    "studySchedule",
+    "studyCourses",
   ];
   if (optionalArrays.some((key) => record[key] !== undefined && !Array.isArray(record[key]))) return false;
   if (record.workspaceNotes !== undefined && typeof record.workspaceNotes !== "string") return false;

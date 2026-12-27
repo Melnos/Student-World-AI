@@ -75,16 +75,23 @@ function Glyph({ name }: { name: string }) {
   return <Sym>{name}</Sym>;
 }
 function Photo({ src, className, onFail, eager = true }: { src: string | undefined; className: string; onFail: (s: string) => void; eager?: boolean }) {
-  if (!src) return null;
+  const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
+  const effectiveSrc = fallbackSrc ?? src ?? localPhotos[0];
+  if (!effectiveSrc) return null;
   return (
     <img
       className={className}
-      src={src}
+      src={effectiveSrc}
       alt=""
       loading={eager ? "eager" : "lazy"}
       decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => onFail(src)}
+      onError={() => {
+        if (src && !fallbackSrc && localPhotos[0] && src !== localPhotos[0]) {
+          setFallbackSrc(localPhotos[0]);
+        }
+        if (src) onFail(src);
+      }}
     />
   );
 }

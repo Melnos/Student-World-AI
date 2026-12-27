@@ -45,7 +45,105 @@ export type NewPageId =
   | "organisation-tableau"
   | "chat"
   | "apprentissage-langues"
-  | "lecon-langue";
+  | "lecon-langue"
+  | "suivi-etudes";
+
+export type StudyMastery = "non-compris" | "a-reviser" | "en-cours" | "maitrise";
+
+export type StudyScheduleItem = {
+  id: string;
+  subject: string;
+  topic: string;
+  dayOrDate: string;
+  kind: "Cours" | "Contrôle" | "Examen" | "TD / TP" | "Révision";
+  mastery: StudyMastery;
+  reminderEnabled: boolean;
+  notes?: string;
+  createdAt: string;
+};
+
+export type StudyTableData = {
+  title: string;
+  headers: string[];
+  rows: string[][];
+};
+
+export type StudyGraphNode = {
+  id: string;
+  label: string;
+  summary: string;
+  formula?: string;
+  group?: string;
+};
+
+export type StudyGraphEdge = {
+  from: string;
+  to: string;
+  relation: string;
+};
+
+export type StudyQuizQuestion = {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+};
+
+export type StudyFlashcard = {
+  id: string;
+  front: string;
+  back: string;
+};
+
+export type StudyLabParameter = {
+  name: string;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  effect: string;
+};
+
+export type StudyLabStage = {
+  title: string;
+  description: string;
+  equationOrRule: string;
+};
+
+export type StudyCourseKit = {
+  summary: string;
+  keyTakeaways: string[];
+  tables: StudyTableData[];
+  graph: {
+    title: string;
+    nodes: StudyGraphNode[];
+    edges: StudyGraphEdge[];
+  };
+  interactiveLab: {
+    title: string;
+    subtitle: string;
+    stages: StudyLabStage[];
+    parameter?: StudyLabParameter;
+  };
+  flashcards: StudyFlashcard[];
+  quiz: StudyQuizQuestion[];
+};
+
+export type StudyCourse = {
+  id: string;
+  title: string;
+  subject: string;
+  sourceKind: "upload" | "library" | "text";
+  sourceName?: string;
+  libraryItemId?: string;
+  excerpt: string;
+  mastery: StudyMastery;
+  lastScore?: { correct: number; total: number; at: string };
+  kit?: StudyCourseKit;
+  updatedAt: string;
+};
 
 export type PageId = LegacyPageId | NewPageId;
 
@@ -195,4 +293,6 @@ export type AppData = {
     targetLanguage?: string;
     progress: LanguageProgress[];
   };
+  studySchedule?: StudyScheduleItem[];
+  studyCourses?: StudyCourse[];
 };

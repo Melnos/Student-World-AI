@@ -59,6 +59,23 @@ export default function StudentNotifications({ account, shared, data, onNavigate
       if (last && last.authorId !== account.id && last.at > (t.reads[account.id] ?? "")) items.push({ id: `msg-${t.id}-${last.id}`, at: last.at, icon: "chat", title: tr("notifNewMessage").replace("{name}", shared.accounts.find((a) => a.id === last.authorId)?.name ?? tr("notifSomeone")), text: last.text.slice(0, 90), page: "messages", context: t.id });
     });
   }
+  (data.studySchedule ?? []).forEach((s) => {
+    if (s.mastery === "maitrise" && s.kind !== "Contrôle" && s.kind !== "Examen") return;
+    const isTest = s.kind === "Contrôle" || s.kind === "Examen";
+    const title = s.mastery === "non-compris"
+      ? (language === "fr" ? `À retravailler : ${s.subject}` : `Needs review: ${s.subject}`)
+      : isTest
+        ? (language === "fr" ? `${s.kind} à préparer (${s.dayOrDate || "semaine"})` : `${s.kind} to prepare (${s.dayOrDate || "this week"})`)
+        : (language === "fr" ? `Révision programmée : ${s.subject}` : `Revision scheduled: ${s.subject}`);
+    items.push({
+      id: `study-${s.id}`,
+      at: s.createdAt,
+      icon: s.mastery === "non-compris" ? "warning" : isTest ? "quiz" : "psychology",
+      title,
+      text: `${s.topic}${s.notes ? ` — ${s.notes}` : ""}`,
+      page: "suivi-etudes",
+    });
+  });
   items.sort((a, b) => b.at.localeCompare(a.at));
   const unread = items.filter((i) => !read.includes(i.id)).length;
   const prevUnreadRef = useRef(unread);

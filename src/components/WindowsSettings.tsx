@@ -54,7 +54,7 @@ export function WindowsSettings({
         <div className="win-settings-user">
           <div className="win-avatar-sm">
             {user.avatar ? (
-              <img src={user.avatar} alt={user.name} />
+              <img src={user.avatar} alt={user.name} referrerPolicy="no-referrer" />
             ) : (
               (user.name || "SW").slice(0, 2).toUpperCase()
             )}
@@ -91,7 +91,7 @@ export function WindowsSettings({
               onDrop={handleDropAvatar}
             >
               {user.avatar ? (
-                <img src={user.avatar} alt="Avatar" />
+                <img src={user.avatar} alt="Avatar" referrerPolicy="no-referrer" />
               ) : (
                 <span>Glisse-dépose ta photo de profil ici</span>
               )}

@@ -14,7 +14,7 @@ export const routeRules: Partial<Record<PageId, RouteRule>> = {
   accueil: { env: "public" },
   connexion: auth, inscription: auth, "mot-de-passe-oublie": auth, reinitialisation: auth, "verification-email": auth,
   "tableau-de-bord": student, opportunites: student, "detail-offre": student, "suivi-candidatures": student,
-  calendrier: student, bibliotheque: student, "espace-travail": student, "assistant-ia": student, "simulateur-entretien": student,
+  calendrier: student, "suivi-etudes": student, bibliotheque: student, "espace-travail": student, "assistant-ia": student, "simulateur-entretien": student,
   communaute: student, messages: student, progression: student, notifications: student, profil: student, parametres: student, "apprentissage-langues": student,
   "organisation-tableau": org, "espace-organisation": org, "candidatures-recues": org,
   administration: admin,

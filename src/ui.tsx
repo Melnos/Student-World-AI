@@ -43,6 +43,7 @@ export function SiteLogo({ size = 40 }: { size?: number }) {
       src={logoUrl}
       alt="Student World AI"
       className="site-logo-img"
+      decoding="async"
       style={{
         height: `${size}px`,
         width: "auto",
@@ -54,8 +55,12 @@ export function SiteLogo({ size = 40 }: { size?: number }) {
   );
 }
 export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string | undefined; size?: number }) {
-  return photo
-    ? <img className="avatar-img" src={photo} alt="" style={{ width: size, height: size }} />
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [photo]);
+  return photo && !broken
+    ? <img className="avatar-img" src={photo} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} style={{ width: size, height: size }} />
     : <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.42 }}>{name.slice(0, 1).toUpperCase()}</span>;
 }
 export function Btn({ children, onClick, kind = "primary", type = "button", disabled = false }: { children: ReactNode; onClick?: () => void; kind?: "primary" | "secondary" | "quiet" | "danger"; type?: "button" | "submit"; disabled?: boolean }) {
