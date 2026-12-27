@@ -230,9 +230,6 @@ export default function SettingsHub({
     if (key === "uiLang") setLanguage(value as "en" | "fr");
   };
 
-  const patch = (changes: Partial<Account>) =>
-    update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, ...changes } : a)) }));
-
   const pinnedSlots: PageId[] = (prefs.mobileNav ?? []).filter((id) => id !== "tableau-de-bord").slice(0, 3);
   const toggleNav = (id: PageId) => {
     if (id === "tableau-de-bord") return;
@@ -269,16 +266,20 @@ export default function SettingsHub({
     notify(isFr ? "Progression locale des langues et fréquences réinitialisées." : "Local language progress and frequencies reset.");
   }
 
-  async function takePhoto(file: File | undefined) {
-    if (!file || !file.type.startsWith("image/")) { notify(t("settingsChooseImageError", language)); return; }
-    try { patch({ photo: await resizeToDataUrl(file) }); notify(t("settingsPhotoUpdated", language)); } catch { notify(t("settingsImageReadError", language)); }
-  }
+  const [nameVal, setNameVal] = useState(account.name);
+  const [universityVal, setUniversityVal] = useState(account.student?.university ?? "");
+  const [specialtyVal, setSpecialtyVal] = useState(account.student?.specialty ?? "");
+  const [bioVal, setBioVal] = useState(account.bio ?? "");
 
-  function onDrop(e: DragEvent<HTMLDivElement>) {
-    e.preventDefault();
-    setDrag(false);
-    void takePhoto(e.dataTransfer.files[0]);
-  }
+  useEffect(() => {
+    setNameVal(account.name);
+    setUniversityVal(account.student?.university ?? "");
+    setSpecialtyVal(account.student?.specialty ?? "");
+    setBioVal(account.bio ?? "");
+  }, [account.name, account.student?.university, account.student?.specialty, account.bio]);
+
+  const patch = (changes: Partial<Account>) =>
+    update((s) => ({ ...s, accounts: s.accounts.map((a) => (a.id === account.id ? { ...a, ...changes } : a)) }));
 
   const resolveField = (value: string) => {
     const idx = FAMILIES.findIndex((field, optionIndex) =>
@@ -294,21 +295,36 @@ export default function SettingsHub({
     return idx < 0 ? field : t(`authFieldOption${idx}`, language);
   };
 
+  async function takePhoto(file: File | undefined) {
+    if (!file || !file.type.startsWith("image/")) { notify(t("settingsChooseImageError", language)); return; }
+    try { patch({ photo: await resizeToDataUrl(file) }); notify(t("settingsPhotoUpdated", language)); } catch { notify(t("settingsImageReadError", language)); }
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDrag(false);
+    void takePhoto(e.dataTransfer.files[0]);
+  }
+
   function saveAccount(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const v = (k: string) => String(f.get(k) ?? "").trim();
-    const nextPhone = v("phone");
+    const resolvedFld = resolveField(family);
+    if (account.student && !resolvedFld) {
+      notify(t("settingsChooseFieldError", language));
+      return;
+    }
     const changes: Partial<Account> = {
-      name: v("name"),
-      phone: nextPhone,
-      bio: v("bio"),
+      name: nameVal.trim(),
+      phone: combinedPhone,
+      bio: bioVal.trim(),
     };
     if (account.student) {
-      const field = resolveField(v("field"));
-      if (!field) { notify(t("settingsChooseFieldError", language)); return; }
-      changes.student = { university: v("university"), field, specialty: v("specialty") };
-      onProfileSaved?.(v("name"), v("university"), field, v("specialty"));
+      changes.student = {
+        university: universityVal.trim(),
+        field: resolvedFld,
+        specialty: specialtyVal.trim(),
+      };
+      onProfileSaved?.(nameVal.trim(), universityVal.trim(), resolvedFld, specialtyVal.trim());
     }
     patch(changes);
     notify(t("settingsSaved", language));
@@ -400,7 +416,7 @@ export default function SettingsHub({
                 <form className="st-form" onSubmit={saveAccount}>
                   <div className="st-form-grid">
                     <Field label={account.org ? t("settingsOrganizationName", language) : t("settingsFullName", language)}>
-                      <input name="name" defaultValue={account.name} required maxLength={120} />
+                      <input name="name" value={nameVal} onChange={(e) => setNameVal(e.target.value)} required maxLength={120} />
                     </Field>
                     <Field label={t("settingsEmailId", language)}>
                       <input value={account.email} readOnly />
@@ -433,13 +449,13 @@ export default function SettingsHub({
                     {account.student && (
                       <>
                         <Field label={t("settingsUniversity", language)}>
-                          <input name="university" defaultValue={account.student.university} required maxLength={120} />
+                          <input name="university" value={universityVal} onChange={(e) => setUniversityVal(e.target.value)} required maxLength={120} />
                         </Field>
                         <Field label={t("settingsField", language)}>
                           <input
                             name="field"
                             list="settings-families"
-                            defaultValue={fieldLabel(account.student.field)}
+                            value={fieldLabel(family)}
                             required
                             onChange={(e) => setFamily(resolveField(e.target.value) || e.target.value)}
                           />
@@ -448,7 +464,7 @@ export default function SettingsHub({
                           </datalist>
                         </Field>
                         <Field label={t("settingsSpecialty", language)}>
-                          <input name="specialty" list="settings-spec" defaultValue={account.student.specialty} maxLength={120} />
+                          <input name="specialty" list="settings-spec" value={specialtyVal} onChange={(e) => setSpecialtyVal(e.target.value)} maxLength={120} />
                           <datalist id="settings-spec">
                             {(SPECIALTIES[family] ?? []).map((s) => <option key={s} value={s} />)}
                           </datalist>
@@ -457,7 +473,7 @@ export default function SettingsHub({
                     )}
                   </div>
                   <Field label={t("settingsAboutYou", language)}>
-                    <textarea name="bio" rows={3} defaultValue={account.bio ?? ""} maxLength={300} placeholder={isFr ? "Présente-toi en quelques mots…" : "Tell others a bit about you…"} />
+                    <textarea name="bio" rows={3} value={bioVal} onChange={(e) => setBioVal(e.target.value)} maxLength={300} placeholder={isFr ? "Présente-toi en quelques mots…" : "Tell others a bit about you…"} />
                   </Field>
                   <div className="st-form-foot">
                     <Btn type="submit">{t("settingsSave", language)}</Btn>
