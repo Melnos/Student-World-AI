@@ -135,8 +135,9 @@ export type StudyCourse = {
   id: string;
   title: string;
   subject: string;
-  sourceKind: "upload" | "library" | "text";
+  sourceKind: "upload" | "library" | "text" | "photo";
   sourceName?: string;
+  photoPreview?: string;
   libraryItemId?: string;
   excerpt: string;
   mastery: StudyMastery;

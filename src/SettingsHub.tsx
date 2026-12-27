@@ -554,15 +554,15 @@ export default function SettingsHub({
               {account.role === "student" && (
                 <section className="st-card">
                   <header className="st-card-head">
-                    <h3>{isFr ? "Barre de navigation mobile" : "Mobile bottom bar"}</h3>
-                    <p>{isFr ? "Le Tableau de bord reste toujours en position 1 à gauche. Choisis les 3 autres raccourcis." : "Dashboard stays locked in slot 1 on the left. Customize the remaining 3 shortcuts."}</p>
+                    <h3>{isFr ? "Barre de navigation mobile" : "Mobile navigation bar"}</h3>
+                    <p>{isFr ? "Le Tableau de bord reste en position 1. Choisis les 3 raccourcis affichés en premier avant le défilement horizontal." : "Dashboard stays first. Pick the 3 priority tabs shown before horizontal scrolling."}</p>
                   </header>
 
                   <div className="st-rows">
                     <SettingRow
                       icon="swap_horiz"
-                      title={isFr ? "Organisation automatique ou manuelle" : "Automatic or manual ordering"}
-                      hint={isFr ? "En automatique, les pages les plus visitées remontent toutes seules." : "In automatic mode, your most visited pages appear first."}
+                      title={isFr ? "Ordre automatique ou manuel" : "Automatic or manual ordering"}
+                      hint={isFr ? "En automatique, tes pages les plus visitées passent en premier dans la barre défilante." : "In automatic mode, your most visited pages appear first in the scrollable bar."}
                       control={
                         <div className="st-seg">
                           <button
@@ -600,8 +600,8 @@ export default function SettingsHub({
                       );
                     })}
                     <div className="st-dock-slot is-more">
-                      <Sym>expand_less</Sym>
-                      <span>{isFr ? "Plus" : "More"}</span>
+                      <Sym>more_horiz</Sym>
+                      <span>… {isFr ? "Défiler" : "Scroll"}</span>
                     </div>
                   </div>
 
@@ -801,6 +801,12 @@ export default function SettingsHub({
                   <h3>{isFr ? "Confidentialité du profil" : "Profile privacy"}</h3>
                 </header>
                 <div className="st-rows">
+                  <SettingRow
+                    icon="person_search"
+                    title={isFr ? "Apparaître dans la recherche" : "Appear in member search"}
+                    hint={isFr ? "Désactive cette option pour que ton profil reste privé hors de tes échanges." : "Turn off to hide your profile from member search."}
+                    control={<Switch checked={prefs.profileVisible} onChange={(v) => setPref("profileVisible", v)} label={isFr ? "Apparaître dans la recherche" : "Appear in member search"} />}
+                  />
                   <SettingRow
                     icon="visibility"
                     title={t("settingsSharePresence", language)}

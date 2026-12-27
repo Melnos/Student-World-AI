@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ensureDirectThread, statsFor, totalPoints } from "./accounts";
+import { ensureDirectThread, prefsOf, statsFor, totalPoints } from "./accounts";
 import type { Account, Shared } from "./accounts";
 import type { PageId } from "./types";
 import { Avatar, Badge, Btn, Modal, Sym, dateLabel, safeHttpUrl } from "./ui";
@@ -44,10 +44,14 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
     return index < 0 ? field : tr(`authFieldOption${index}`);
   };
   const self = person.id === me.id;
+  const isAdminViewer = me.role === "admin" || me.role === "superadmin";
+  const targetPrefs = prefsOf(person);
+  const canSeeEmail = self || isAdminViewer || targetPrefs.showEmail || person.role === "organization";
+  const canSeePhone = self || isAdminViewer || targetPrefs.showPhone || person.role === "organization";
   const points = person.role === "student" ? totalPoints(statsFor(shared, person)) : null;
   const phoneDisplay = person.phone?.trim() || "";
   const orgContactDisplay = person.org?.contact?.trim() || "";
-  const primaryNumber = phoneDisplay || orgContactDisplay;
+  const primaryNumber = canSeePhone ? (phoneDisplay || orgContactDisplay) : "";
   const { firstName, lastName } = splitName(person.name);
 
   function write() {
@@ -74,6 +78,9 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
           <Badge tone={person.emailVerified ? "ok" : "warn"}>
             {person.emailVerified ? tr("peopleVerified") : tr("peopleNotVerified")}
           </Badge>
+          {person.phoneVerified && (
+            <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>
+          )}
         </div>
 
         <dl className="detail-list">
@@ -97,15 +104,26 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
 
           <dt>{tr("peopleEmail")}</dt>
           <dd className="detail-value-row">
-            <a href={`mailto:${person.email}`}>{person.email}</a>
-            <CopyValue value={person.email} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />
+            {canSeeEmail ? (
+              <>
+                <a href={`mailto:${person.email}`}>{person.email}</a>
+                <CopyValue value={person.email} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />
+              </>
+            ) : (
+              <span className="muted">{language === "fr" ? "Masqué (confidentialité)" : "Hidden (private)"}</span>
+            )}
           </dd>
 
           <dt>{tr("peoplePhone")}</dt>
           <dd className="detail-value-row">
-            <span>{primaryNumber || tr("peopleNotProvided")}</span>
-            {person.phoneVerified && primaryNumber && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
-            {primaryNumber && <CopyValue value={primaryNumber} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
+            {canSeePhone ? (
+              <>
+                <span>{primaryNumber || tr("peopleNotProvided")}</span>
+                {primaryNumber && <CopyValue value={primaryNumber} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
+              </>
+            ) : (
+              <span className="muted">{language === "fr" ? "Masqué (confidentialité)" : "Hidden (private)"}</span>
+            )}
           </dd>
 
           {person.student && (
@@ -125,7 +143,7 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
               <dd>{[person.org.type, person.org.country].filter(Boolean).join(" · ") || "—"}</dd>
               <dt>{tr("peopleVerification")}</dt>
               <dd>{person.org.verification}</dd>
-              {orgContactDisplay && orgContactDisplay !== phoneDisplay && (
+              {orgContactDisplay && orgContactDisplay !== phoneDisplay && canSeePhone && (
                 <>
                   <dt>{tr("peopleOrgContact")}</dt>
                   <dd className="detail-value-row">
@@ -180,7 +198,7 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
   );
 }
 
-// Barre de recherche de personnes : s'ouvre en avant-plan et affiche directement nom, prénom, e-mail, numéro, identifiant et infos personnelles.
+// Barre de recherche en avant-plan respectant la confidentialité (masque e-mail/téléphone privés et évite l'exposition libre sans recherche).
 export default function PeopleSearch({ me, shared, update, onNavigate }: { me: Account; shared: Shared; update: (fn: (s: Shared) => Shared) => void; onNavigate: (p: PageId, ctx?: string) => void }) {
   const { language } = useLanguage();
   const tr = (key: string) => t(key, language);
@@ -209,15 +227,25 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
 
   const query = normalizeSearch(q);
   const isAdminViewer = me.role === "admin" || me.role === "superadmin";
-  const visibleAccounts = shared.accounts.filter((a) => isAdminViewer || a.status === "Actif");
-  const results = (query.length > 0
+  const visibleAccounts = shared.accounts.filter((a) => {
+    if (a.id === me.id) return true;
+    if (!isAdminViewer && a.status !== "Actif") return false;
+    if (!isAdminViewer && prefsOf(a).profileVisible === false) return false;
+    return true;
+  });
+
+  const results = query.length > 0
     ? visibleAccounts.filter((a) => {
+        const self = a.id === me.id;
+        const p = prefsOf(a);
+        const allowEmail = self || isAdminViewer || p.showEmail || a.role === "organization";
+        const allowPhone = self || isAdminViewer || p.showPhone || a.role === "organization";
         const terms = query.split(/\s+/).filter(Boolean);
         const haystack = normalizeSearch([
           a.name,
-          a.email,
+          allowEmail ? a.email : "",
           a.id,
-          a.phone ?? "",
+          allowPhone ? (a.phone ?? "") : "",
           a.bio ?? "",
           roleLabel(a, language),
           a.student?.university ?? "",
@@ -225,13 +253,12 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
           a.student?.specialty ?? "",
           a.org?.type ?? "",
           a.org?.country ?? "",
-          a.org?.contact ?? "",
+          allowPhone ? (a.org?.contact ?? "") : "",
           a.org?.website ?? "",
         ].join(" "));
         return terms.every((term) => haystack.includes(term));
-      })
-    : visibleAccounts
-  ).slice(0, 20);
+      }).slice(0, 20)
+    : [];
 
   const person = shared.accounts.find((a) => a.id === openId);
 
@@ -283,18 +310,33 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
 
         <div className="people-overlay-meta">
           <span>
-            {results.length} {language === "fr" ? (results.length > 1 ? "résultats" : "résultat") : (results.length > 1 ? "results" : "result")}
+            {query.length === 0
+              ? (language === "fr" ? "Saisis un nom, un domaine ou un identifiant" : "Type a name, field, or ID to search")
+              : `${results.length} ${language === "fr" ? (results.length > 1 ? "résultats" : "résultat") : (results.length > 1 ? "results" : "result")}`}
           </span>
         </div>
 
         <div className="people-overlay-list" role="listbox">
-          {results.length === 0 ? (
+          {query.length === 0 ? (
+            <div className="people-privacy-prompt">
+              <Sym>shield</Sym>
+              <strong>{language === "fr" ? "Annuaire respectant la vie privée" : "Privacy-first member search"}</strong>
+              <p className="muted small">
+                {language === "fr"
+                  ? "Les profils complets ne sont pas affichés librement sans recherche. Tape un nom, une université ou un identifiant ci-dessus."
+                  : "Member profiles are hidden until you search by name, school, or ID."}
+              </p>
+            </div>
+          ) : results.length === 0 ? (
             <p className="muted" style={{ textAlign: "center", padding: "20px 8px", margin: 0 }}>{tr("peopleNoResults")}</p>
           ) : (
             results.map((a) => {
               const { firstName, lastName } = splitName(a.name);
-              const num = a.phone?.trim() || a.org?.contact?.trim() || "";
               const self = a.id === me.id;
+              const p = prefsOf(a);
+              const canSeeEmail = self || isAdminViewer || p.showEmail || a.role === "organization";
+              const canSeePhone = self || isAdminViewer || p.showPhone || a.role === "organization";
+              const num = canSeePhone ? (a.phone?.trim() || a.org?.contact?.trim() || "") : "";
               const pts = a.role === "student" ? totalPoints(statsFor(shared, a)) : null;
               return (
                 <article className="people-overlay-card" key={a.id}>
@@ -304,8 +346,7 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
                       <strong>{a.name}</strong>
                       <div className="profile-badges" style={{ justifyContent: "flex-start", marginBottom: 0 }}>
                         <Badge tone="neutral">{roleLabel(a, language)}</Badge>
-                        <Badge tone={a.status === "Actif" ? "ok" : "bad"}>{a.status}</Badge>
-                        <Badge tone={a.emailVerified ? "ok" : "warn"}>{a.emailVerified ? tr("peopleVerified") : tr("peopleNotVerified")}</Badge>
+                        {a.phoneVerified && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
                       </div>
                     </div>
                   </div>
@@ -323,18 +364,25 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
                     <dt>{tr("peopleLastName")}</dt>
                     <dd>{lastName || tr("peopleNotProvided")}</dd>
 
-                    <dt>{tr("peopleEmail")}</dt>
-                    <dd className="detail-value-row">
-                      <a href={`mailto:${a.email}`}>{a.email}</a>
-                      <CopyValue value={a.email} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />
-                    </dd>
+                    {canSeeEmail && (
+                      <>
+                        <dt>{tr("peopleEmail")}</dt>
+                        <dd className="detail-value-row">
+                          <a href={`mailto:${a.email}`}>{a.email}</a>
+                          <CopyValue value={a.email} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />
+                        </dd>
+                      </>
+                    )}
 
-                    <dt>{tr("peoplePhone")}</dt>
-                    <dd className="detail-value-row">
-                      <span>{num || tr("peopleNotProvided")}</span>
-                      {a.phoneVerified && num && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
-                      {num && <CopyValue value={num} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
-                    </dd>
+                    {canSeePhone && (
+                      <>
+                        <dt>{tr("peoplePhone")}</dt>
+                        <dd className="detail-value-row">
+                          <span>{num || tr("peopleNotProvided")}</span>
+                          {num && <CopyValue value={num} copyLabel={tr("peopleCopy")} copiedLabel={tr("peopleCopied")} />}
+                        </dd>
+                      </>
+                    )}
 
                     {a.student && (
                       <>
@@ -362,13 +410,6 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
                       <>
                         <dt>{tr("peoplePoints")}</dt>
                         <dd>{pts}</dd>
-                      </>
-                    )}
-
-                    {a.bio?.trim() && (
-                      <>
-                        <dt>{tr("peopleAbout")}</dt>
-                        <dd>{a.bio}</dd>
                       </>
                     )}
                   </dl>

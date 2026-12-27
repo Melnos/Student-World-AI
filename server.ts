@@ -276,14 +276,24 @@ const SCHEDULE_SCHEMA = {
   required: ["items", "advice"],
 };
 
-async function generateStudyJson(ai: GoogleGenAI, mode: "course" | "schedule", title: string, subject: string, content: string, lang: "fr" | "en"): Promise<unknown> {
+const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+
+async function generateStudyJson(
+  ai: GoogleGenAI,
+  mode: "course" | "schedule",
+  title: string,
+  subject: string,
+  content: string,
+  lang: "fr" | "en",
+  image?: { base64: string; mimeType: string },
+): Promise<unknown> {
   const cleanLang = lang === "en" ? "English" : "français";
   const prompt =
     mode === "course"
       ? [
           `Langue de sortie : ${cleanLang}.`,
           `Matière : ${subject || "Générale"}. Titre du cours : ${title || "Cours"}.`,
-          "Analyse le cours ci-dessous et produis un kit d'apprentissage complet et rigoureux :",
+          "Analyse le cours (texte et/ou photo ci-jointe) et produis un kit d'apprentissage complet et rigoureux :",
           "- summary : résumé clair et pédagogique structuré en paragraphes concis",
           "- keyTakeaways : 5 points essentiels à retenir pour l'examen",
           "- tables : 1 à 2 tableaux comparatifs ou récapitulatifs (headers + rows cohérents)",
@@ -291,24 +301,31 @@ async function generateStudyJson(ai: GoogleGenAI, mode: "course" | "schedule", t
           "- interactiveLab : un simulateur / labo interactif adapté à la matière (3 à 4 étapes progressives + 1 paramètre manipulable avec curseur)",
           "- flashcards : 5 à 6 cartes question/réponse",
           "- quiz : 5 questions QCM avec exactement 4 options, correctIndex (0..3) et une explication pédagogique claire",
-          `Contenu du cours :\n${content.slice(0, 14000)}`,
+          content ? `Contenu du cours :\n${content.slice(0, 14000)}` : "Lis attentivement la photo du cours fournie et extrais tout le contenu pédagogique.",
         ].join("\n")
       : [
           `Langue de sortie : ${cleanLang}.`,
           `Titre/Semaine : ${title || "Programme de la semaine"}.`,
-          "Extrais chaque cours, TD/TP, contrôle, examen ou séance de révision du programme ci-dessous.",
+          "Extrais chaque cours, TD/TP, contrôle, examen ou séance de révision du programme (texte et/ou photo d'emploi du temps ci-jointe).",
           "Pour `kind`, utilise uniquement une de ces valeurs exactes : Cours, Contrôle, Examen, TD / TP, Révision.",
           "Pour `dayOrDate`, mets soit la date ISO YYYY-MM-DD si elle est connue, soit le jour et l'heure (ex. Lundi 10h).",
           "Ajoute un `advice` court avec la priorité de révision de la semaine.",
-          `Programme :\n${content.slice(0, 12000)}`,
+          content ? `Programme :\n${content.slice(0, 12000)}` : "Lis attentivement la photo de l'emploi du temps et extrais tous les créneaux, matières et examens.",
         ].join("\n");
+
+  const input = image
+    ? [
+        { type: "text" as const, text: prompt },
+        { type: "image" as const, data: image.base64, mime_type: image.mimeType },
+      ]
+    : prompt;
 
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const interaction = await ai.interactions.create({
         model: MODEL,
-        input: prompt,
+        input,
         system_instruction: SYSTEM_INSTRUCTION,
         store: false,
         response_format: {
@@ -342,7 +359,7 @@ async function startServer() {
     res.setHeader("X-DNS-Prefetch-Control", "off");
     next();
   });
-  app.use(express.json({ limit: "2mb" }));
+  app.use(express.json({ limit: "6mb" }));
 
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({ ok: true, aiConfigured: Boolean(getGeminiClient()) });
@@ -377,9 +394,12 @@ async function startServer() {
     const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 140) : "";
     const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
     const lang = req.body?.language === "en" ? "en" : "fr";
+    const rawBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
+    const rawMime = typeof req.body?.imageMimeType === "string" ? req.body.imageMimeType.trim().toLowerCase() : "";
+    const hasImage = Boolean(rawBase64 && ALLOWED_IMAGE_MIMES.has(rawMime) && rawBase64.length <= 5_500_000);
 
-    if (!mode || !content || content.length < 10 || content.length > 24000) {
-      res.status(400).json({ error: "Fournis un contenu de cours ou de programme valide (10 à 24 000 caractères)." });
+    if (!mode || (!hasImage && content.length < 10) || content.length > 24000) {
+      res.status(400).json({ error: "Fournis un contenu ou une photo de cours/programme valide." });
       return;
     }
 
@@ -390,7 +410,15 @@ async function startServer() {
     }
 
     try {
-      const result = await generateStudyJson(ai, mode, title, subject, content, lang);
+      const result = await generateStudyJson(
+        ai,
+        mode,
+        title,
+        subject,
+        content,
+        lang,
+        hasImage ? { base64: rawBase64, mimeType: rawMime } : undefined,
+      );
       res.json({ modelUsed: MODEL, result });
     } catch (error) {
       console.error("Gemini study-pack error:", error instanceof Error ? error.message : error);

@@ -6,6 +6,7 @@ import { sizeLabel } from "./blobs";
 import { BUILTIN_CATEGORIES } from "./Library";
 import {
   analyzeWeeklySchedule,
+  compressStudyImage,
   extractLibraryDocumentText,
   extractStudyFile,
   generateCourseKit,
@@ -19,7 +20,7 @@ import type {
   StudyMastery,
   StudyScheduleItem,
 } from "./types";
-import { Btn, Empty, Field, Heading, Modal, Notice, Sym, dateLabel } from "./ui";
+import { Btn, Empty, Field, Modal, Notice, Sym, dateLabel } from "./ui";
 import { useLanguage } from "./LanguageContext";
 import { toUserErrorMessage } from "./userErrors";
 
@@ -33,6 +34,13 @@ type Props = {
   notify: (message: string) => void;
   onNavigate: (page: PageId, context?: string) => void;
   context?: string;
+};
+
+type SelectedPhoto = {
+  name: string;
+  previewUrl: string;
+  base64: string;
+  mimeType: string;
 };
 
 const MASTERY_META: Record<StudyMastery, { label: string; labelEn: string; icon: string; tone: string }> = {
@@ -82,17 +90,17 @@ function InteractiveConceptGraph({
       <Empty
         icon="hub"
         title={isFr ? "Aucun schéma disponible" : "No concept map yet"}
-        text={isFr ? "Relance l’analyse du cours pour générer une carte conceptuelle." : "Regenerate the study kit to build a concept map."}
+        text={isFr ? "Actualise le cours pour générer une carte conceptuelle." : "Refresh the course kit to generate a concept map."}
       />
     );
   }
 
-  const width = 680;
-  const height = 340;
+  const width = 660;
+  const height = 330;
   const cx = width / 2;
   const cy = height / 2;
-  const rx = nodes.length <= 3 ? 170 : 230;
-  const ry = nodes.length <= 3 ? 85 : 118;
+  const rx = nodes.length <= 3 ? 165 : 225;
+  const ry = nodes.length <= 3 ? 82 : 114;
 
   const coords = new Map<string, { x: number; y: number }>();
   nodes.forEach((node, idx) => {
@@ -130,16 +138,10 @@ function InteractiveConceptGraph({
             const my = (p1.y + p2.y) / 2;
             return (
               <g key={`${edge.from}-${edge.to}-${idx}`} className={`study-edge ${isHighlighted ? "is-lit" : ""}`}>
-                <line
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={p2.x}
-                  y2={p2.y}
-                  markerEnd="url(#study-arrow)"
-                />
+                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} markerEnd="url(#study-arrow)" />
                 {edge.relation && isHighlighted && (
                   <text x={mx} y={my - 6} textAnchor="middle" className="study-edge-label">
-                    {edge.relation.slice(0, 26)}
+                    {edge.relation.slice(0, 24)}
                   </text>
                 )}
               </g>
@@ -149,8 +151,8 @@ function InteractiveConceptGraph({
             const pt = coords.get(node.id);
             if (!pt) return null;
             const isSelected = node.id === activeNode?.id;
-            const label = node.label.length > 22 ? `${node.label.slice(0, 20)}…` : node.label;
-            const boxW = Math.min(168, Math.max(106, label.length * 7.6 + 24));
+            const label = node.label.length > 20 ? `${node.label.slice(0, 18)}…` : node.label;
+            const boxW = Math.min(164, Math.max(104, label.length * 7.5 + 24));
             return (
               <g
                 key={node.id}
@@ -167,12 +169,8 @@ function InteractiveConceptGraph({
                 }}
               >
                 <rect x={-boxW / 2} y={-22} width={boxW} height={44} rx={12} />
-                <text x={0} y={-4} textAnchor="middle" className="study-node-idx">
-                  0{idx + 1}
-                </text>
-                <text x={0} y={11} textAnchor="middle" className="study-node-title">
-                  {label}
-                </text>
+                <text x={0} y={-4} textAnchor="middle" className="study-node-idx">0{idx + 1}</text>
+                <text x={0} y={11} textAnchor="middle" className="study-node-title">{label}</text>
               </g>
             );
           })}
@@ -181,13 +179,13 @@ function InteractiveConceptGraph({
 
       {activeNode && (
         <aside className="study-graph-inspector">
-          <p className="eyebrow">{activeNode.group || (isFr ? "Concept sélectionné" : "Selected concept")}</p>
+          <p className="eyebrow">{activeNode.group || (isFr ? "Notion" : "Concept")}</p>
           <h4>{activeNode.label}</h4>
-          <p>{activeNode.summary || (isFr ? "Clique sur un autre nœud du graphe pour explorer ses liens." : "Click another node to explore its links.")}</p>
+          <p>{activeNode.summary || (isFr ? "Touche un autre nœud du schéma pour voir ses liens." : "Tap another node to inspect its connections.")}</p>
           {activeNode.formula && <code className="study-formula-box">{activeNode.formula}</code>}
           {connected.length > 0 && (
             <div className="study-links-list">
-              <strong>{isFr ? "Relations clés :" : "Key links:"}</strong>
+              <strong>{isFr ? "Liens clés" : "Key links"}</strong>
               {connected.map((edge, idx) => {
                 const otherId = edge.from === activeNode.id ? edge.to : edge.from;
                 const other = nodes.find((n) => n.id === otherId);
@@ -211,13 +209,7 @@ function InteractiveConceptGraph({
   );
 }
 
-function InteractiveSimulator({
-  kit,
-  isFr,
-}: {
-  kit: StudyCourseKit;
-  isFr: boolean;
-}) {
+function InteractiveSimulator({ kit, isFr }: { kit: StudyCourseKit; isFr: boolean }) {
   const lab = kit.interactiveLab;
   const [stageIdx, setStageIdx] = useState(0);
   const [paramValue, setParamValue] = useState(lab.parameter?.defaultValue ?? 50);
@@ -236,21 +228,15 @@ function InteractiveSimulator({
     <section className="study-lab-box">
       <div className="study-lab-head">
         <div>
-          <p className="eyebrow">{isFr ? "Atelier & Manette interactive" : "Interactive Study Lab"}</p>
+          <p className="eyebrow">{isFr ? "Manette interactive" : "Interactive Lab"}</p>
           <h3>{lab.title}</h3>
           <p className="muted small">{lab.subtitle}</p>
         </div>
         {stages.length > 1 && (
           <div className="study-lab-controls">
-            <Btn kind="secondary" disabled={stageIdx <= 0} onClick={() => setStageIdx((i) => Math.max(0, i - 1))}>
-              ← {isFr ? "Préc." : "Prev"}
-            </Btn>
-            <span className="tabular-nums study-step-counter">
-              {stageIdx + 1} / {stages.length}
-            </span>
-            <Btn kind="secondary" disabled={stageIdx >= stages.length - 1} onClick={() => setStageIdx((i) => Math.min(stages.length - 1, i + 1))}>
-              {isFr ? "Suiv." : "Next"} →
-            </Btn>
+            <Btn kind="secondary" disabled={stageIdx <= 0} onClick={() => setStageIdx((i) => Math.max(0, i - 1))}>←</Btn>
+            <span className="tabular-nums study-step-counter">{stageIdx + 1} / {stages.length}</span>
+            <Btn kind="secondary" disabled={stageIdx >= stages.length - 1} onClick={() => setStageIdx((i) => Math.min(stages.length - 1, i + 1))}>→</Btn>
           </div>
         )}
       </div>
@@ -259,7 +245,7 @@ function InteractiveSimulator({
         <div className="study-stage-tabs" role="tablist">
           {stages.map((st, idx) => (
             <button
-              key={st.title}
+              key={`${st.title}-${idx}`}
               type="button"
               role="tab"
               aria-selected={idx === stageIdx}
@@ -288,12 +274,8 @@ function InteractiveSimulator({
       {param && (
         <div className="study-slider-box">
           <div className="study-slider-top">
-            <label htmlFor="study-lab-slider">
-              <strong>{param.name}</strong>
-            </label>
-            <span className="tabular-nums study-slider-readout">
-              {paramValue} {param.unit}
-            </span>
+            <label htmlFor="study-lab-slider"><strong>{param.name}</strong></label>
+            <span className="tabular-nums study-slider-readout">{paramValue} {param.unit}</span>
           </div>
           <input
             id="study-lab-slider"
@@ -319,7 +301,7 @@ function InteractiveSimulator({
               {ratio < 0.35
                 ? isFr ? "Régime faible" : "Low regime"
                 : ratio < 0.72
-                  ? isFr ? "Zone d’équilibre" : "Equilibrium zone"
+                  ? isFr ? "Zone d’équilibre" : "Equilibrium"
                   : isFr ? "Intensité maximale" : "High intensity"}
             </strong>
           </p>
@@ -360,7 +342,7 @@ function InteractiveQuiz({
       <Empty
         icon="quiz"
         title={isFr ? "Aucun QCM généré" : "No quiz yet"}
-        text={isFr ? "Clique sur « Générer de nouvelles questions » pour lancer un QCM interactif sur ce cours." : "Generate questions to test your understanding."}
+        text={isFr ? "Génère des questions interactives à partir de ce cours." : "Generate interactive questions from this course."}
         action={<Btn onClick={onRegenerate} disabled={busy}>{isFr ? "Générer un QCM" : "Generate quiz"}</Btn>}
       />
     );
@@ -384,10 +366,7 @@ function InteractiveQuiz({
   function handleNext() {
     if (picked === null) return;
     if (idx + 1 >= questions.length) {
-      const correctCount = questions.reduce(
-        (sum, q, i) => (answers[i] === q.correctIndex ? sum + 1 : sum),
-        0,
-      );
+      const correctCount = questions.reduce((sum, q, i) => (answers[i] === q.correctIndex ? sum + 1 : sum), 0);
       setDone(true);
       onFinished(correctCount, questions.length);
       return;
@@ -404,16 +383,14 @@ function InteractiveQuiz({
         <div className="study-quiz-scorecard">
           <span className="study-score-ring tabular-nums">{pct}%</span>
           <div>
-            <p className="eyebrow">{isFr ? "Résultat du QCM" : "Quiz result"}</p>
-            <h3>
-              {score} / {questions.length} {isFr ? "bonnes réponses" : "correct answers"}
-            </h3>
+            <p className="eyebrow">{isFr ? "Bilan du QCM" : "Quiz result"}</p>
+            <h3>{score} / {questions.length} {isFr ? "bonnes réponses" : "correct"}</h3>
             <p className="muted small">
               {pct >= 80
-                ? isFr ? "Excellent ! Ce chapitre est bien assimilé." : "Great job! You have mastered this chapter."
+                ? isFr ? "Très bien assimilé." : "Well mastered."
                 : pct >= 50
-                  ? isFr ? "Bon progrès ! Revois les points manqués puis retente le quiz." : "Good progress! Review missed questions and try again."
-                  : isFr ? "À consolider : relis le résumé et les tableaux récapitulatifs." : "Needs review: read the summary and flashcards again."}
+                  ? isFr ? "Bon progrès ! Revois les points manqués." : "Good progress!"
+                  : isFr ? "Relis le résumé et réessaie." : "Review the summary and retry."}
             </p>
           </div>
         </div>
@@ -427,9 +404,7 @@ function InteractiveQuiz({
                   <Sym>{isRight ? "check_circle" : "cancel"}</Sym>
                   <strong>{qIndex + 1}. {q.question}</strong>
                 </div>
-                <p className="small">
-                  {isFr ? "Bonne réponse :" : "Correct answer:"} <b>{q.options[q.correctIndex]}</b>
-                </p>
+                <p className="small">{isFr ? "Réponse :" : "Answer:"} <b>{q.options[q.correctIndex]}</b></p>
                 <p className="muted small">{q.explanation}</p>
               </article>
             );
@@ -437,7 +412,7 @@ function InteractiveQuiz({
         </div>
 
         <div className="record-actions">
-          <Btn onClick={resetQuiz}><Sym>replay</Sym> {isFr ? "Refaire ce QCM" : "Retry quiz"}</Btn>
+          <Btn onClick={resetQuiz}><Sym>replay</Sym> {isFr ? "Refaire" : "Retry"}</Btn>
           <Btn kind="secondary" disabled={busy} onClick={onRegenerate}>
             <Sym>auto_awesome</Sym> {busy ? (isFr ? "Génération…" : "Generating…") : (isFr ? "Nouvelles questions" : "New questions")}
           </Btn>
@@ -453,12 +428,8 @@ function InteractiveQuiz({
   return (
     <div className="study-quiz-box">
       <div className="study-quiz-progress-head">
-        <span className="tabular-nums">
-          {isFr ? "Question" : "Question"} {idx + 1} / {questions.length}
-        </span>
-        <span className="muted small">
-          {isFr ? "Clique sur une réponse pour voir la correction" : "Click an option to reveal the answer"}
-        </span>
+        <span className="tabular-nums">{isFr ? "Question" : "Question"} {idx + 1} / {questions.length}</span>
+        <span className="muted small">{isFr ? "Touche une option pour vérifier" : "Tap an option"}</span>
       </div>
       <div className="progress-bar-bg">
         <div className="progress-bar-fill" style={{ width: `${Math.round(((idx + (isRevealed ? 1 : 0)) / questions.length) * 100)}%` }} />
@@ -487,12 +458,8 @@ function InteractiveQuiz({
             >
               <span className="study-opt-letter">{String.fromCharCode(65 + oIdx)}</span>
               <span className="study-opt-text">{opt}</span>
-              {isRevealed && isRightOption && (
-                <span className="study-opt-tag is-ok"><Sym>check_circle</Sym> {isFr ? "Bonne réponse" : "Correct"}</span>
-              )}
-              {isRevealed && isChosen && !isRightOption && (
-                <span className="study-opt-tag is-bad"><Sym>cancel</Sym> {isFr ? "À revoir" : "Incorrect"}</span>
-              )}
+              {isRevealed && isRightOption && <span className="study-opt-tag is-ok"><Sym>check_circle</Sym></span>}
+              {isRevealed && isChosen && !isRightOption && <span className="study-opt-tag is-bad"><Sym>cancel</Sym></span>}
             </button>
           );
         })}
@@ -502,7 +469,7 @@ function InteractiveQuiz({
         <div className={`feedback-box ${isCorrect ? "correct" : "incorrect"}`} role="status">
           <Sym>{isCorrect ? "check_circle" : "lightbulb"}</Sym>
           <div>
-            <strong>{isCorrect ? (isFr ? "Bravo, bonne réponse !" : "Well done!") : (isFr ? "Pas tout à fait — voici l’explication :" : "Not quite — explanation:")}</strong>
+            <strong>{isCorrect ? (isFr ? "Exact !" : "Correct!") : (isFr ? "Explication :" : "Explanation:")}</strong>
             <p style={{ margin: "4px 0 0" }}>{current.explanation}</p>
           </div>
         </div>
@@ -511,7 +478,7 @@ function InteractiveQuiz({
       <div className="study-quiz-foot">
         <Btn kind="quiet" onClick={resetQuiz}>{isFr ? "Recommencer" : "Restart"}</Btn>
         <Btn disabled={!isRevealed} onClick={handleNext}>
-          {idx + 1 >= questions.length ? (isFr ? "Voir le bilan" : "Finish quiz") : (isFr ? "Question suivante" : "Next question")} →
+          {idx + 1 >= questions.length ? (isFr ? "Voir le bilan" : "Results") : (isFr ? "Suivante" : "Next")} →
         </Btn>
       </div>
     </div>
@@ -523,29 +490,39 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   const isFr = language === "fr";
   const [tab, setTab] = useState<"programme" | "cours">("programme");
   const [scheduleFilter, setScheduleFilter] = useState<"all" | "urgent" | "exams" | "done">("all");
-  const [scheduleInput, setScheduleInput] = useState("");
+
+  // Schedule uploader state (modal-based for clean screen breathing room)
+  const [showScheduleImporter, setShowScheduleImporter] = useState(false);
   const [scheduleTitle, setScheduleTitle] = useState("");
-  const [busySchedule, setBusySchedule] = useState(false);
+  const [scheduleInput, setScheduleInput] = useState("");
+  const [schedulePhoto, setSchedulePhoto] = useState<SelectedPhoto | null>(null);
   const [scheduleAdvice, setScheduleAdvice] = useState("");
+  const [busySchedule, setBusySchedule] = useState(false);
   const [showAddTask, setShowAddTask] = useState(false);
 
+  // Course importer state (modal-based)
+  const [showCourseImporter, setShowCourseImporter] = useState(false);
   const [courseTitle, setCourseTitle] = useState("");
   const [courseSubject, setCourseSubject] = useState(account.student?.field || "");
   const [courseText, setCourseText] = useState("");
+  const [coursePhoto, setCoursePhoto] = useState<SelectedPhoto | null>(null);
   const [courseSourceName, setCourseSourceName] = useState("");
-  const [courseSourceKind, setCourseSourceKind] = useState<"upload" | "library" | "text">("text");
+  const [courseSourceKind, setCourseSourceKind] = useState<"upload" | "photo" | "library" | "text">("text");
   const [courseLibId, setCourseLibId] = useState<string | undefined>(undefined);
   const [busyCourse, setBusyCourse] = useState(false);
   const [showLibModal, setShowLibModal] = useState(false);
   const [libQuery, setLibQuery] = useState("");
 
+  // Active workbench state
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [kitTab, setKitTab] = useState<"resume" | "tableaux" | "graphe" | "flashcards" | "qcm">("resume");
   const [flashIdx, setFlashIdx] = useState(0);
   const [flashFlipped, setFlashFlipped] = useState(false);
 
   const scheduleFileRef = useRef<HTMLInputElement>(null);
+  const scheduleCameraRef = useRef<HTMLInputElement>(null);
   const courseFileRef = useRef<HTMLInputElement>(null);
+  const courseCameraRef = useRef<HTMLInputElement>(null);
 
   const schedule = data.studySchedule ?? [];
   const courses = data.studyCourses ?? [];
@@ -560,7 +537,6 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   const totalTrackables = schedule.length + courses.length;
   const masteryPct = totalTrackables > 0 ? Math.round((masteredCount / totalTrackables) * 100) : 0;
 
-  // Deep-link from Library ("lib:<id>")
   useEffect(() => {
     if (!context.startsWith("lib:")) return;
     const libId = context.slice(4);
@@ -582,10 +558,18 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
     if (!file) return;
     setBusySchedule(true);
     try {
-      const extracted = await extractStudyFile(file);
-      setScheduleTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-      setScheduleInput(extracted.content);
-      notify(isFr ? `Programme « ${extracted.name} » chargé. Clique sur Analyser.` : `Schedule “${extracted.name}” loaded.`);
+      if (file.type.startsWith("image/")) {
+        const photo = await compressStudyImage(file);
+        setSchedulePhoto(photo);
+        setScheduleTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
+        notify(isFr ? "Photo d’emploi du temps prête ! Clique sur Analyser." : "Schedule photo ready!");
+      } else {
+        const extracted = await extractStudyFile(file);
+        setSchedulePhoto(null);
+        setScheduleTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
+        setScheduleInput(extracted.content);
+        notify(isFr ? `Programme « ${extracted.name} » chargé.` : `Schedule “${extracted.name}” loaded.`);
+      }
     } catch (err) {
       notify(toUserErrorMessage(err, language, "upload"));
     } finally {
@@ -594,8 +578,8 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   }
 
   async function handleAnalyzeSchedule() {
-    if (!scheduleInput.trim()) {
-      notify(isFr ? "Dépose un fichier ou colle ton programme de la semaine." : "Upload a file or paste your weekly schedule.");
+    if (!scheduleInput.trim() && !schedulePhoto) {
+      notify(isFr ? "Ajoute une photo, un fichier ou écris ton programme." : "Add a photo, file, or text schedule.");
       return;
     }
     setBusySchedule(true);
@@ -604,9 +588,10 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
         title: scheduleTitle || (isFr ? "Programme de la semaine" : "Weekly schedule"),
         content: scheduleInput,
         language,
+        ...(schedulePhoto ? { imageBase64: schedulePhoto.base64, imageMimeType: schedulePhoto.mimeType } : {}),
       });
       if (!result.items.length) {
-        notify(isFr ? "Aucun créneau détecté. Ajoute tes matières ligne par ligne." : "No sessions detected.");
+        notify(isFr ? "Aucun créneau détecté sur ce support." : "No sessions detected.");
         return;
       }
       const createdAt = new Date().toISOString();
@@ -623,7 +608,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
           id: makeId(),
           title: `${i.kind} · ${i.subject} (${i.topic})`,
           date: nextWeekdayIso(i.dayOrDate),
-          notes: i.notes || "Ajouté automatiquement depuis Suivi d’études",
+          notes: i.notes || "Suivi d’études",
         }));
 
       updateData((curr) => ({
@@ -634,10 +619,12 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       setScheduleAdvice(result.advice);
       setScheduleInput("");
       setScheduleTitle("");
+      setSchedulePhoto(null);
+      setShowScheduleImporter(false);
       notify(
         isFr
-          ? `${newItems.length} élément(s) ajoutés à ton suivi (${newCalEntries.length} échéance(s) synchronisée(s) au calendrier).`
-          : `${newItems.length} item(s) added to your tracker.`,
+          ? `${newItems.length} élément(s) ajoutés au suivi (${newCalEntries.length} échéance(s) au calendrier).`
+          : `${newItems.length} session(s) added.`,
       );
     } catch (err) {
       notify(toUserErrorMessage(err, language, "assistant"));
@@ -677,7 +664,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
         : curr.calendarEntries,
     }));
     setShowAddTask(false);
-    notify(isFr ? "Séance ajoutée au programme de la semaine." : "Added to weekly schedule.");
+    notify(isFr ? "Séance ajoutée au programme." : "Added to weekly schedule.");
   }
 
   function setScheduleMastery(id: string, mastery: StudyMastery) {
@@ -702,7 +689,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       notes: item.notes || `Statut : ${MASTERY_META[item.mastery].label}`,
     };
     updateData((curr) => ({ ...curr, calendarEntries: [entry, ...curr.calendarEntries] }));
-    notify(isFr ? `Échéance ajoutée à Mon calendrier (${entry.date}).` : "Synced to your calendar.");
+    notify(isFr ? `Ajouté à Mon calendrier (${entry.date}).` : "Synced to your calendar.");
   }
 
   async function handleCourseFile(e: ChangeEvent<HTMLInputElement>) {
@@ -711,13 +698,24 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
     if (!file) return;
     setBusyCourse(true);
     try {
-      const extracted = await extractStudyFile(file);
-      setCourseTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-      setCourseText(extracted.content);
-      setCourseSourceName(extracted.name);
-      setCourseSourceKind("upload");
-      setCourseLibId(undefined);
-      notify(isFr ? `Cours « ${extracted.name} » importé. Lance la génération du kit.` : `Loaded “${extracted.name}”.`);
+      if (file.type.startsWith("image/")) {
+        const photo = await compressStudyImage(file);
+        setCoursePhoto(photo);
+        setCourseTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
+        setCourseSourceName(file.name);
+        setCourseSourceKind("photo");
+        setCourseLibId(undefined);
+        notify(isFr ? "Photo de cours prête ! Lance la génération." : "Course photo ready!");
+      } else {
+        const extracted = await extractStudyFile(file);
+        setCoursePhoto(null);
+        setCourseTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
+        setCourseText(extracted.content);
+        setCourseSourceName(extracted.name);
+        setCourseSourceKind("upload");
+        setCourseLibId(undefined);
+        notify(isFr ? `Fichier « ${extracted.name} » prêt.` : `Loaded “${extracted.name}”.`);
+      }
     } catch (err) {
       notify(toUserErrorMessage(err, language, "upload"));
     } finally {
@@ -727,16 +725,18 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
 
   async function importLibraryItem(item: LibraryItem) {
     setShowLibModal(false);
+    setShowCourseImporter(true);
     setBusyCourse(true);
     try {
       const text = await extractLibraryDocumentText(item.id, item.fileName, `${item.title} — ${item.subject}. ${item.description}`);
+      setCoursePhoto(null);
       setCourseTitle(item.title);
       setCourseSubject(item.subject || account.student?.field || "");
       setCourseText(text);
       setCourseSourceName(item.fileName);
       setCourseSourceKind("library");
       setCourseLibId(item.id);
-      notify(isFr ? `Document de la bibliothèque « ${item.title} » prêt à être étudié !` : `Imported “${item.title}” from library!`);
+      notify(isFr ? `« ${item.title} » prêt à générer !` : `Imported “${item.title}”!`);
     } catch (err) {
       notify(toUserErrorMessage(err, language, "upload"));
     } finally {
@@ -746,8 +746,8 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
 
   async function handleCreateCourseKit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!courseText.trim() || busyCourse) {
-      notify(isFr ? "Dépose un document de cours ou colle le contenu du chapitre." : "Provide course material first.");
+    if ((!courseText.trim() && !coursePhoto) || busyCourse) {
+      notify(isFr ? "Ajoute une photo, un document ou des notes de cours." : "Provide a photo, file, or notes first.");
       return;
     }
     const cleanTitle = courseTitle.trim() || (isFr ? "Nouveau cours" : "New course");
@@ -759,6 +759,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
         subject: cleanSubject,
         content: courseText,
         language,
+        ...(coursePhoto ? { imageBase64: coursePhoto.base64, imageMimeType: coursePhoto.mimeType } : {}),
       });
       const course: StudyCourse = {
         id: makeId(),
@@ -767,6 +768,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
         sourceKind: courseSourceKind,
         ...(courseSourceName ? { sourceName: courseSourceName } : {}),
         ...(courseLibId ? { libraryItemId: courseLibId } : {}),
+        ...(coursePhoto?.previewUrl ? { photoPreview: coursePhoto.previewUrl } : {}),
         excerpt: courseText.trim().slice(0, 4500),
         mastery: "en-cours",
         kit,
@@ -779,9 +781,11 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       setFlashFlipped(false);
       setCourseTitle("");
       setCourseText("");
+      setCoursePhoto(null);
       setCourseSourceName("");
       setCourseLibId(undefined);
-      notify(isFr ? "Kit complet généré : résumé, tableaux, graphe, labo et QCM prêts !" : "Study kit generated!");
+      setShowCourseImporter(false);
+      notify(isFr ? "Cours transformé : résumé, tableaux, schéma et QCM prêts !" : "Study kit generated!");
     } catch (err) {
       notify(toUserErrorMessage(err, language, "assistant"));
     } finally {
@@ -854,414 +858,273 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   const currentCard = flashcards[flashIdx] ?? null;
 
   return (
-    <div className="study-hub">
-      <Heading
-        eyebrow={`Student World AI · ${isFr ? "Espace de suivi" : "Study Hub"}`}
-        title={isFr ? "Suivi d’études & révisions interactives" : "Study Tracker & Interactive Learning"}
-        description={
-          isFr
-            ? "Dépose ton programme de la semaine et tes cours (ou importe depuis la Bibliothèque) pour obtenir rappels, résumés, tableaux, schémas interactifs et QCM."
-            : "Drop your weekly schedule and course documents (or import from the Library) for reminders, summaries, tables, interactive graphs, and quizzes."
-        }
-        action={
-          <div className="heading-actions">
-            <Btn kind="secondary" onClick={() => onNavigate("bibliotheque")}>
-              <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"} ({shared.library.length})
-            </Btn>
-            <Btn kind="secondary" onClick={() => onNavigate("calendrier")}>
-              <Sym>calendar_month</Sym> {isFr ? "Calendrier" : "Calendar"}
-            </Btn>
-            <Btn onClick={() => setShowAddTask(true)}>
-              <Sym>add</Sym> {isFr ? "Ajouter au programme" : "Add session"}
-            </Btn>
-          </div>
-        }
-      />
+    <div className="study-hub-v2">
+      <header className="study-compact-head">
+        <div>
+          <p className="eyebrow">Student World AI · {isFr ? "Espace d’étude" : "Study Space"}</p>
+          <h1>{isFr ? "Suivi d’études" : "Study Tracker"}</h1>
+          <p className="study-compact-meta">
+            <span className="tabular-nums">{urgentItems.length} {isFr ? "à revoir" : "to review"}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{courses.length} {isFr ? "cours" : "courses"}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{masteryPct}% {isFr ? "maîtrisé" : "mastered"}</span>
+          </p>
+        </div>
 
-      <section className="stats-grid study-kpi-row" aria-label={isFr ? "Statistiques d’étude" : "Study metrics"}>
-        <article className="stat-card">
-          <span className="stat-icon"><Sym>event_note</Sym></span>
-          <span className="stat-label">{isFr ? "Programme semaine" : "Weekly sessions"}</span>
-          <strong className="stat-value tabular-nums">{schedule.length}</strong>
-          <span className="stat-detail">{isFr ? "séances & contrôles" : "sessions & tests"}</span>
-        </article>
-        <article className="stat-card">
-          <span className="stat-icon"><Sym>notification_important</Sym></span>
-          <span className="stat-label">{isFr ? "À réviser / Pas compris" : "Need attention"}</span>
-          <strong className="stat-value tabular-nums">{urgentItems.length}</strong>
-          <span className="stat-detail">{isFr ? "rappels actifs" : "active reminders"}</span>
-        </article>
-        <article className="stat-card">
-          <span className="stat-icon"><Sym>menu_book</Sym></span>
-          <span className="stat-label">{isFr ? "Cours interactifs" : "Course kits"}</span>
-          <strong className="stat-value tabular-nums">{courses.length}</strong>
-          <span className="stat-detail">{isFr ? "résumés, graphes & QCM" : "summaries & quizzes"}</span>
-        </article>
-        <article className="stat-card">
-          <span className="stat-icon"><Sym>verified</Sym></span>
-          <span className="stat-label">{isFr ? "Maîtrise globale" : "Mastery rate"}</span>
-          <strong className="stat-value tabular-nums">{masteryPct}%</strong>
-          <span className="stat-detail">{masteredCount}/{totalTrackables || 0} {isFr ? "validés" : "mastered"}</span>
-        </article>
-      </section>
+        <div className="study-head-links">
+          <button type="button" className="study-link-chip" onClick={() => onNavigate("bibliotheque")}>
+            <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+          </button>
+          <button type="button" className="study-link-chip" onClick={() => onNavigate("calendrier")}>
+            <Sym>calendar_month</Sym> {isFr ? "Calendrier" : "Calendar"}
+          </button>
+        </div>
+      </header>
 
-      {urgentItems.length > 0 && (
-        <section className="card study-reminder-banner" aria-label={isFr ? "Rappels de révision" : "Revision reminders"}>
-          <div className="study-reminder-lead">
-            <span className="study-reminder-icon"><Sym>alarm_on</Sym></span>
-            <div>
-              <strong>
-                {isFr
-                  ? `Rappel : ${urgentItems.length} notion(s) ou contrôle(s) nécessitent ton attention cette semaine`
-                  : `Reminder: ${urgentItems.length} item(s) need your attention this week`}
-              </strong>
-              <p className="muted small">
-                {urgentItems.slice(0, 2).map((u) => `${u.kind} ${u.subject} (${u.topic})`).join(" · ")}
-              </p>
-            </div>
-          </div>
-          <div className="record-actions">
-            <Btn
-              kind="primary"
-              onClick={() => {
-                const first = urgentItems[0]!;
-                setCourseSubject(first.subject);
-                setCourseTitle(first.topic);
-                setTab("cours");
-              }}
-            >
-              {isFr ? "Préparer un QCM" : "Practice quiz"} →
-            </Btn>
-            <Btn kind="secondary" onClick={() => onNavigate("communaute")}>
-              <Sym>volunteer_activism</Sym> {isFr ? "Entraide" : "Ask peers"}
-            </Btn>
-          </div>
-        </section>
-      )}
+      <div className="study-toolbar">
+        <div className="study-mode-tabs is-clean" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "programme"}
+            className={`study-mode-tab ${tab === "programme" ? "is-active" : ""}`}
+            onClick={() => setTab("programme")}
+          >
+            <Sym>calendar_view_week</Sym>
+            <span>{isFr ? "Programme" : "Schedule"}</span>
+            <b className="tabular-nums">{schedule.length}</b>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "cours"}
+            className={`study-mode-tab ${tab === "cours" ? "is-active" : ""}`}
+            onClick={() => setTab("cours")}
+          >
+            <Sym>psychology</Sym>
+            <span>{isFr ? "Cours & QCM" : "Courses & Quiz"}</span>
+            <b className="tabular-nums">{courses.length}</b>
+          </button>
+        </div>
 
-      <div className="study-mode-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "programme"}
-          className={`study-mode-tab ${tab === "programme" ? "is-active" : ""}`}
-          onClick={() => setTab("programme")}
-        >
-          <Sym>calendar_view_week</Sym>
-          <span>{isFr ? "Programme de la semaine & Rappels" : "Weekly Schedule & Reminders"}</span>
-          <b className="tabular-nums">{schedule.length}</b>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "cours"}
-          className={`study-mode-tab ${tab === "cours" ? "is-active" : ""}`}
-          onClick={() => setTab("cours")}
-        >
-          <Sym>psychology</Sym>
-          <span>{isFr ? "Cours, Résumés, Graphes & QCM" : "Courses, Graphs & Quizzes"}</span>
-          <b className="tabular-nums">{courses.length}</b>
-        </button>
+        <div className="study-toolbar-actions">
+          {tab === "programme" ? (
+            <>
+              <Btn kind="secondary" onClick={() => setShowAddTask(true)}>
+                <Sym>add</Sym> {isFr ? "Séance" : "Session"}
+              </Btn>
+              <Btn onClick={() => setShowScheduleImporter(true)}>
+                <Sym>add_a_photo</Sym> {isFr ? "Photo / Fichier" : "Photo / File"}
+              </Btn>
+            </>
+          ) : (
+            <>
+              <Btn kind="secondary" onClick={() => setShowLibModal(true)}>
+                <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+              </Btn>
+              <Btn onClick={() => setShowCourseImporter(true)}>
+                <Sym>add_a_photo</Sym> {isFr ? "Nouveau cours / Photo" : "New course / Photo"}
+              </Btn>
+            </>
+          )}
+        </div>
       </div>
 
       {tab === "programme" && (
-        <div className="study-split">
-          <section className="card study-ingest-card">
-            <header className="st-card-head">
-              <h3>{isFr ? "Déposer mon programme de la semaine" : "Upload weekly schedule"}</h3>
-              <p>
-                {isFr
-                  ? "Importe ton emploi du temps ou liste tes cours, TD, contrôles et examens : l’espace planifie tes révisions et alimente ton calendrier."
-                  : "Upload your timetable or paste your subjects and tests to auto-build revision reminders and calendar events."}
-              </p>
-            </header>
-
-            <div className="form-stack">
-              <div className="study-upload-bar">
-                <label className="button button-secondary">
-                  <Sym>upload_file</Sym> {isFr ? "Déposer PDF / DOCX / TXT" : "Upload PDF / DOCX / TXT"}
-                  <input
-                    ref={scheduleFileRef}
-                    className="cache"
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    onChange={(e) => { void handleScheduleFile(e); }}
-                  />
-                </label>
-                <Btn kind="quiet" onClick={() => setShowAddTask(true)}>
-                  <Sym>add_task</Sym> {isFr ? "Saisie rapide" : "Quick add"}
-                </Btn>
+        <section className="card study-clean-panel">
+          {urgentItems.length > 0 && (
+            <div className="study-focus-strip" role="region" aria-label={isFr ? "Priorités de la semaine" : "Weekly priorities"}>
+              <div className="study-focus-copy">
+                <Sym>alarm_on</Sym>
+                <span>
+                  <strong>{urgentItems.length} {isFr ? "priorité(s)" : "priority"} :</strong>{" "}
+                  {urgentItems.slice(0, 2).map((u) => `${u.subject} (${u.topic})`).join(" · ")}
+                </span>
               </div>
-
-              <Field label={isFr ? "Intitulé de la semaine (facultatif)" : "Week title (optional)"}>
-                <input
-                  value={scheduleTitle}
-                  onChange={(e) => setScheduleTitle(e.target.value)}
-                  placeholder={isFr ? "Ex. Semaine 12 — Partiels & TD" : "e.g. Week 12 — Midterms"}
-                  maxLength={120}
-                />
-              </Field>
-
-              <Field label={isFr ? "Contenu du programme / contrôles à venir" : "Schedule / upcoming tests"}>
-                <textarea
-                  rows={5}
-                  value={scheduleInput}
-                  onChange={(e) => setScheduleInput(e.target.value)}
-                  maxLength={15000}
-                  placeholder={
-                    isFr
-                      ? "Ex. Lundi 9h : Chimie organique (réactions acide-base, pas compris)\nMercredi : Contrôle d’algèbre linéaire\nVendredi : Exposé d’économie"
-                      : "e.g. Mon 9am: Organic Chemistry\nWed: Linear Algebra test"
-                  }
-                />
-              </Field>
-
-              <div className="form-actions">
-                <Btn disabled={busySchedule || !scheduleInput.trim()} onClick={() => { void handleAnalyzeSchedule(); }}>
-                  <Sym>auto_awesome</Sym>{" "}
-                  {busySchedule
-                    ? (isFr ? "Analyse du programme…" : "Analyzing…")
-                    : (isFr ? "Analyser & planifier les rappels" : "Analyze & schedule reminders")}
-                </Btn>
-              </div>
-
-              {scheduleAdvice && <Notice>{scheduleAdvice}</Notice>}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  const first = urgentItems[0]!;
+                  setCourseSubject(first.subject);
+                  setCourseTitle(first.topic);
+                  setShowCourseImporter(true);
+                  setTab("cours");
+                }}
+              >
+                {isFr ? "Créer un QCM →" : "Build quiz →"}
+              </button>
             </div>
-          </section>
+          )}
 
-          <section className="card study-list-card">
-            <div className="section-title-row">
-              <div>
-                <p className="eyebrow">{isFr ? "Suivi actif" : "Active tracker"}</p>
-                <h2>{isFr ? "Notions, contrôles & révisions" : "Topics, tests & revisions"}</h2>
-              </div>
-              <div className="filter-row" style={{ marginBottom: 0 }}>
-                {([
-                  ["all", isFr ? "Tout" : "All"],
-                  ["urgent", isFr ? "À revoir" : "Review"],
-                  ["exams", isFr ? "Contrôles" : "Tests"],
-                  ["done", isFr ? "Maîtrisés" : "Done"],
-                ] as const).map(([id, lbl]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`chip-button ${scheduleFilter === id ? "on" : ""}`}
-                    onClick={() => setScheduleFilter(id)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
+          {scheduleAdvice && <Notice>{scheduleAdvice}</Notice>}
+
+          <div className="study-filter-head">
+            <div className="filter-row" style={{ marginBottom: 0 }}>
+              {([
+                ["all", isFr ? "Tout" : "All"],
+                ["urgent", isFr ? "À revoir" : "Review"],
+                ["exams", isFr ? "Contrôles" : "Tests"],
+                ["done", isFr ? "Maîtrisés" : "Done"],
+              ] as const).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`chip-button ${scheduleFilter === id ? "on" : ""}`}
+                  onClick={() => setScheduleFilter(id)}
+                >
+                  {lbl}
+                </button>
+              ))}
             </div>
+          </div>
 
-            {filteredSchedule.length ? (
-              <div className="study-task-list">
-                {filteredSchedule.map((item) => {
-                  const meta = MASTERY_META[item.mastery];
-                  return (
-                    <article key={item.id} className="study-task-row">
-                      <div className="study-task-main">
-                        <div className="study-task-meta">
-                          <span>{item.kind}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">{item.dayOrDate}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{item.subject}</span>
-                        </div>
-                        <h4>{item.topic}</h4>
-                        {item.notes && <p className="muted small">{item.notes}</p>}
+          {filteredSchedule.length ? (
+            <div className="study-task-list">
+              {filteredSchedule.map((item) => {
+                const meta = MASTERY_META[item.mastery];
+                return (
+                  <article key={item.id} className="study-task-row is-clean">
+                    <div className="study-task-main">
+                      <div className="study-task-meta">
+                        <span>{item.kind}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{item.dayOrDate}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.subject}</span>
                       </div>
+                      <h4>{item.topic}</h4>
+                      {item.notes && <p className="muted small">{item.notes}</p>}
+                    </div>
 
-                      <div className="study-task-controls">
-                        <select
-                          aria-label={isFr ? "Niveau de maîtrise" : "Mastery level"}
-                          className={`study-mastery-select is-${meta.tone}`}
-                          value={item.mastery}
-                          onChange={(e) => setScheduleMastery(item.id, e.target.value as StudyMastery)}
-                        >
-                          {(Object.keys(MASTERY_META) as StudyMastery[]).map((m) => (
-                            <option key={m} value={m}>
-                              {isFr ? MASTERY_META[m].label : MASTERY_META[m].labelEn}
-                            </option>
-                          ))}
-                        </select>
+                    <div className="study-task-controls">
+                      <select
+                        aria-label={isFr ? "Niveau de maîtrise" : "Mastery level"}
+                        className={`study-mastery-select is-${meta.tone}`}
+                        value={item.mastery}
+                        onChange={(e) => setScheduleMastery(item.id, e.target.value as StudyMastery)}
+                      >
+                        {(Object.keys(MASTERY_META) as StudyMastery[]).map((m) => (
+                          <option key={m} value={m}>
+                            {isFr ? MASTERY_META[m].label : MASTERY_META[m].labelEn}
+                          </option>
+                        ))}
+                      </select>
 
+                      <button
+                        type="button"
+                        className="icon-button"
+                        title={isFr ? "Préparer un QCM" : "Quiz this topic"}
+                        onClick={() => {
+                          setCourseSubject(item.subject);
+                          setCourseTitle(item.topic);
+                          setCourseText(`${item.subject} — ${item.topic}\n${item.notes || ""}`);
+                          setShowCourseImporter(true);
+                          setTab("cours");
+                        }}
+                      >
+                        <Sym>quiz</Sym>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="icon-button"
+                        title={isFr ? "Ajouter au calendrier" : "Sync to calendar"}
+                        onClick={() => syncItemToCalendar(item)}
+                      >
+                        <Sym>event_available</Sym>
+                      </button>
+
+                      {item.mastery === "non-compris" && (
                         <button
                           type="button"
                           className="icon-button"
-                          title={isFr ? "Réviser / QCM sur cette notion" : "Study / Quiz"}
-                          onClick={() => {
-                            setCourseSubject(item.subject);
-                            setCourseTitle(item.topic);
-                            setCourseText(`${item.subject} — ${item.topic}\n${item.notes || ""}`);
-                            setTab("cours");
-                          }}
+                          title={isFr ? "Demander de l’aide" : "Ask peers"}
+                          onClick={() => onNavigate("communaute")}
                         >
-                          <Sym>quiz</Sym>
+                          <Sym>volunteer_activism</Sym>
                         </button>
+                      )}
 
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title={isFr ? "Ajouter au Calendrier" : "Add to Calendar"}
-                          onClick={() => syncItemToCalendar(item)}
-                        >
-                          <Sym>event_available</Sym>
-                        </button>
-
-                        {item.mastery === "non-compris" && (
-                          <button
-                            type="button"
-                            className="icon-button"
-                            title={isFr ? "Demander de l’aide à la communauté" : "Ask community for help"}
-                            onClick={() => onNavigate("communaute")}
-                          >
-                            <Sym>volunteer_activism</Sym>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          className="icon-button danger-icon"
-                          title={isFr ? "Supprimer" : "Delete"}
-                          onClick={() => removeScheduleItem(item.id)}
-                        >
-                          <Sym>delete_outline</Sym>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <Empty
-                icon="event_note"
-                title={isFr ? "Ton programme de suivi est vide" : "Your weekly tracker is empty"}
-                text={
-                  isFr
-                    ? "Dépose ton emploi du temps à gauche ou ajoute manuellement un contrôle ou chapitre à réviser."
-                    : "Upload your weekly timetable or add a topic manually to get smart reminders."
-                }
-                action={<Btn kind="secondary" onClick={() => setShowAddTask(true)}>{isFr ? "Ajouter une séance" : "Add session"}</Btn>}
-              />
-            )}
-          </section>
-        </div>
+                      <button
+                        type="button"
+                        className="icon-button danger-icon"
+                        title={isFr ? "Supprimer" : "Delete"}
+                        onClick={() => removeScheduleItem(item.id)}
+                      >
+                        <Sym>delete_outline</Sym>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <Empty
+              icon="event_note"
+              title={isFr ? "Dépose ton programme de la semaine" : "Add your weekly schedule"}
+              text={
+                isFr
+                  ? "Prends en photo ton emploi du temps, importe un fichier ou saisis tes prochains contrôles pour recevoir tes rappels."
+                  : "Snap a photo of your timetable, upload a file, or add upcoming tests."
+              }
+              action={
+                <div className="record-actions">
+                  <Btn onClick={() => setShowScheduleImporter(true)}>
+                    <Sym>add_a_photo</Sym> {isFr ? "Photo / Fichier" : "Photo / File"}
+                  </Btn>
+                  <Btn kind="secondary" onClick={() => setShowAddTask(true)}>
+                    <Sym>add</Sym> {isFr ? "Saisir une séance" : "Add manually"}
+                  </Btn>
+                </div>
+              }
+            />
+          )}
+        </section>
       )}
 
       {tab === "cours" && (
-        <div className="study-courses-layout">
-          <aside className="study-courses-rail">
-            <section className="card">
-              <header className="st-card-head">
-                <h3>{isFr ? "Nouveau cours à travailler" : "Analyze a course"}</h3>
-                <p>{isFr ? "Dépose un support de cours ou importe depuis la Bibliothèque." : "Upload a file or import directly from the Library."}</p>
-              </header>
+        <div className="study-courses-v2">
+          {courses.length > 0 && (
+            <div className="study-course-strip" role="tablist" aria-label={isFr ? "Mes cours" : "My courses"}>
+              {courses.map((c) => {
+                const isSel = c.id === activeCourse?.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSel}
+                    className={`study-course-chip ${isSel ? "is-active" : ""}`}
+                    onClick={() => {
+                      setSelectedCourseId(c.id);
+                      setFlashIdx(0);
+                      setFlashFlipped(false);
+                    }}
+                  >
+                    <strong>{c.title}</strong>
+                    <small>{c.subject}{c.lastScore ? ` · ${c.lastScore.correct}/${c.lastScore.total}` : ""}</small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-              <form className="form-stack" onSubmit={(e) => { void handleCreateCourseKit(e); }}>
-                <div className="study-upload-bar">
-                  <label className="button button-secondary">
-                    <Sym>upload_file</Sym> {isFr ? "Fichier cours" : "Course file"}
-                    <input
-                      ref={courseFileRef}
-                      className="cache"
-                      type="file"
-                      accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                      onChange={(e) => { void handleCourseFile(e); }}
-                    />
-                  </label>
-                  <Btn kind="secondary" onClick={() => setShowLibModal(true)}>
-                    <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
-                  </Btn>
-                </div>
-
-                {courseSourceName && (
-                  <div className="study-source-line">
-                    <Sym>description</Sym>
-                    <span>{courseSourceName}</span>
-                  </div>
-                )}
-
-                <Field label={isFr ? "Titre du chapitre / cours" : "Course title"}>
-                  <input
-                    value={courseTitle}
-                    onChange={(e) => setCourseTitle(e.target.value)}
-                    required
-                    maxLength={140}
-                    placeholder={isFr ? "Ex. Cinétique chimique & catalyse" : "e.g. Chemical Kinetics"}
-                  />
-                </Field>
-
-                <Field label={isFr ? "Matière" : "Subject"}>
-                  <input
-                    value={courseSubject}
-                    onChange={(e) => setCourseSubject(e.target.value)}
-                    maxLength={100}
-                    placeholder={isFr ? "Ex. Chimie, Droit, Algèbre…" : "e.g. Chemistry, Law…"}
-                  />
-                </Field>
-
-                <Field label={isFr ? "Texte ou notes du cours" : "Course content / notes"}>
-                  <textarea
-                    rows={5}
-                    value={courseText}
-                    onChange={(e) => setCourseText(e.target.value)}
-                    required
-                    maxLength={24000}
-                    placeholder={isFr ? "Colle le cours ou charge un fichier ci-dessus…" : "Paste course content or load a file above…"}
-                  />
-                </Field>
-
-                <Btn type="submit" disabled={busyCourse}>
-                  <Sym>auto_awesome</Sym>{" "}
-                  {busyCourse
-                    ? (isFr ? "Création du kit interactif…" : "Building study kit…")
-                    : (isFr ? "Générer résumé, graphe & QCM" : "Generate summary, graph & quiz")}
-                </Btn>
-              </form>
-            </section>
-
-            {courses.length > 0 && (
-              <section className="card">
-                <p className="eyebrow">{isFr ? "Mes cours étudiés" : "Saved course kits"} ({courses.length})</p>
-                <div className="study-course-nav">
-                  {courses.map((c) => {
-                    const isSel = c.id === activeCourse?.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`study-course-pill ${isSel ? "is-active" : ""}`}
-                        onClick={() => {
-                          setSelectedCourseId(c.id);
-                          setFlashIdx(0);
-                          setFlashFlipped(false);
-                        }}
-                      >
-                        <strong>{c.title}</strong>
-                        <small>
-                          {c.subject}
-                          {c.lastScore ? ` · QCM ${c.lastScore.correct}/${c.lastScore.total}` : ""}
-                        </small>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-          </aside>
-
-          <section className="card study-workbench">
+          <section className="card study-workbench is-clean">
             {activeCourse && activeCourse.kit ? (
               <>
                 <header className="study-wb-head">
-                  <div>
-                    <p className="eyebrow">
-                      {activeCourse.subject}
-                      {activeCourse.sourceKind === "library" ? ` · ${isFr ? "Depuis Bibliothèque" : "From Library"}` : ""}
-                      {` · ${dateLabel(activeCourse.updatedAt, language)}`}
-                    </p>
-                    <h2>{activeCourse.title}</h2>
+                  <div className="study-wb-title-row">
+                    {activeCourse.photoPreview && (
+                      <img src={activeCourse.photoPreview} alt={activeCourse.title} className="study-course-thumb" />
+                    )}
+                    <div>
+                      <p className="eyebrow">
+                        {activeCourse.subject} · {dateLabel(activeCourse.updatedAt, language)}
+                      </p>
+                      <h2>{activeCourse.title}</h2>
+                    </div>
                   </div>
                   <div className="record-actions">
                     <select
@@ -1277,7 +1140,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                       ))}
                     </select>
                     <Btn kind="quiet" disabled={busyCourse} onClick={() => { void handleRegenerateCourseKit(activeCourse); }}>
-                      <Sym>refresh</Sym> {isFr ? "Actualiser" : "Refresh"}
+                      <Sym>refresh</Sym>
                     </Btn>
                     <button
                       type="button"
@@ -1294,9 +1157,9 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                   {([
                     ["resume", "summarize", isFr ? "Résumé" : "Summary"],
                     ["tableaux", "table_chart", isFr ? "Tableaux" : "Tables"],
-                    ["graphe", "hub", isFr ? "Graphe & Labo" : "Graph & Lab"],
-                    ["flashcards", "style", isFr ? "Flashcards" : "Flashcards"],
-                    ["qcm", "quiz", isFr ? "QCM interactif" : "Interactive Quiz"],
+                    ["graphe", "hub", isFr ? "Schéma & Labo" : "Graph & Lab"],
+                    ["flashcards", "style", isFr ? "Cartes" : "Cards"],
+                    ["qcm", "quiz", "QCM"],
                   ] as const).map(([id, icon, lbl]) => (
                     <button
                       key={id}
@@ -1321,7 +1184,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                     </div>
                     {activeCourse.kit.keyTakeaways.length > 0 && (
                       <div className="study-takeaways">
-                        <h4>{isFr ? "Points essentiels pour l’examen" : "Key exam takeaways"}</h4>
+                        <h4>{isFr ? "À retenir pour l’examen" : "Key takeaways"}</h4>
                         <ul>
                           {activeCourse.kit.keyTakeaways.map((point, idx) => (
                             <li key={idx}>{point}</li>
@@ -1331,10 +1194,10 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                     )}
                     <div className="study-cross-actions">
                       <Btn kind="secondary" onClick={() => setKitTab("graphe")}>
-                        <Sym>hub</Sym> {isFr ? "Explorer le graphe & la manette" : "Open graph & lab"}
+                        <Sym>hub</Sym> {isFr ? "Schéma & manette" : "Graph & lab"}
                       </Btn>
                       <Btn onClick={() => setKitTab("qcm")}>
-                        <Sym>quiz</Sym> {isFr ? "Passer au QCM interactif" : "Start interactive quiz"} →
+                        <Sym>quiz</Sym> {isFr ? "Lancer le QCM" : "Start quiz"} →
                       </Btn>
                     </div>
                   </div>
@@ -1350,17 +1213,13 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                             <table className="data-table">
                               <thead>
                                 <tr>
-                                  {table.headers.map((h, hi) => (
-                                    <th key={hi}>{h}</th>
-                                  ))}
+                                  {table.headers.map((h, hi) => <th key={hi}>{h}</th>)}
                                 </tr>
                               </thead>
                               <tbody>
                                 {table.rows.map((row, ri) => (
                                   <tr key={ri}>
-                                    {row.map((cell, ci) => (
-                                      <td key={ci}>{cell}</td>
-                                    ))}
+                                    {row.map((cell, ci) => <td key={ci}>{cell}</td>)}
                                   </tr>
                                 ))}
                               </tbody>
@@ -1369,11 +1228,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                         </div>
                       ))
                     ) : (
-                      <Empty
-                        icon="table_chart"
-                        title={isFr ? "Aucun tableau généré" : "No comparison table yet"}
-                        text={isFr ? "Relance l’analyse pour extraire des tableaux récapitulatifs." : "Regenerate to extract summary tables."}
-                      />
+                      <Empty icon="table_chart" title={isFr ? "Aucun tableau" : "No tables"} text={isFr ? "Actualise le cours pour extraire des tableaux." : "Refresh to generate tables."} />
                     )}
                   </div>
                 )}
@@ -1382,9 +1237,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                   <div className="study-kit-pane">
                     <div className="study-pane-subhead">
                       <h4>{activeCourse.kit.graph.title}</h4>
-                      <span className="muted small">
-                        {isFr ? "Clique sur chaque nœud pour afficher la règle, la formule et les liens." : "Click any node to inspect details and formulas."}
-                      </span>
+                      <span className="muted small">{isFr ? "Touche un concept pour afficher ses liens." : "Tap any concept."}</span>
                     </div>
                     <InteractiveConceptGraph kit={activeCourse.kit} isFr={isFr} />
                     <InteractiveSimulator kit={activeCourse.kit} isFr={isFr} />
@@ -1396,48 +1249,29 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                     {currentCard ? (
                       <div className="study-flash-wrap">
                         <div className="study-quiz-progress-head">
-                          <span className="tabular-nums">
-                            {isFr ? "Carte" : "Card"} {flashIdx + 1} / {flashcards.length}
-                          </span>
-                          <span className="muted small">
-                            {isFr ? "Clique sur la carte pour révéler la réponse" : "Click card to flip"}
-                          </span>
+                          <span className="tabular-nums">{flashIdx + 1} / {flashcards.length}</span>
+                          <span className="muted small">{isFr ? "Touche la carte pour retourner" : "Tap to flip"}</span>
                         </div>
                         <button
                           type="button"
                           className={`study-flashcard ${flashFlipped ? "is-flipped" : ""}`}
                           onClick={() => setFlashFlipped((v) => !v)}
                         >
-                          <span className="study-flash-side">
-                            {flashFlipped ? (isFr ? "Réponse" : "Answer") : (isFr ? "Question" : "Prompt")}
-                          </span>
+                          <span className="study-flash-side">{flashFlipped ? (isFr ? "Réponse" : "Answer") : (isFr ? "Question" : "Prompt")}</span>
                           <strong>{flashFlipped ? currentCard.back : currentCard.front}</strong>
-                          <small>{flashFlipped ? (isFr ? "Cliquer pour masquer" : "Click to flip back") : (isFr ? "Cliquer pour voir la réponse" : "Click to reveal")}</small>
+                          <small>{flashFlipped ? (isFr ? "Masquer" : "Flip back") : (isFr ? "Voir la réponse" : "Reveal")}</small>
                         </button>
                         <div className="study-flash-nav">
-                          <Btn
-                            kind="secondary"
-                            disabled={flashIdx <= 0}
-                            onClick={() => {
-                              setFlashIdx((i) => Math.max(0, i - 1));
-                              setFlashFlipped(false);
-                            }}
-                          >
-                            ← {isFr ? "Précédente" : "Previous"}
+                          <Btn kind="secondary" disabled={flashIdx <= 0} onClick={() => { setFlashIdx((i) => Math.max(0, i - 1)); setFlashFlipped(false); }}>
+                            ← {isFr ? "Précédente" : "Prev"}
                           </Btn>
-                          <Btn
-                            disabled={flashIdx >= flashcards.length - 1}
-                            onClick={() => {
-                              setFlashIdx((i) => Math.min(flashcards.length - 1, i + 1));
-                              setFlashFlipped(false);
-                            }}
-                          >
+                          <Btn disabled={flashIdx >= flashcards.length - 1} onClick={() => { setFlashIdx((i) => Math.min(flashcards.length - 1, i + 1)); setFlashFlipped(false); }}>
                             {isFr ? "Suivante" : "Next"} →
                           </Btn>
                         </div>
                       </div>
                     ) : (
-                      <Empty icon="style" title={isFr ? "Aucune flashcard" : "No flashcards"} text={isFr ? "Actualise ce cours pour générer des cartes mémoire." : "Refresh to build flashcards."} />
+                      <Empty icon="style" title={isFr ? "Aucune flashcard" : "No flashcards"} text={isFr ? "Actualise ce cours pour générer des cartes." : "Refresh to generate cards."} />
                     )}
                   </div>
                 )}
@@ -1454,16 +1288,10 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                         updateData((curr) => ({
                           ...curr,
                           studyCourses: (curr.studyCourses ?? []).map((c) =>
-                            c.id === activeCourse.id
-                              ? { ...c, mastery, lastScore: { correct, total, at: new Date().toISOString() } }
-                              : c,
+                            c.id === activeCourse.id ? { ...c, mastery, lastScore: { correct, total, at: new Date().toISOString() } } : c,
                           ),
                         }));
-                        notify(
-                          isFr
-                            ? `QCM terminé : ${correct}/${total} bonnes réponses !`
-                            : `Quiz complete: ${correct}/${total}!`,
-                        );
+                        notify(isFr ? `QCM terminé : ${correct}/${total} !` : `Quiz finished: ${correct}/${total}!`);
                       }}
                     />
                   </div>
@@ -1472,21 +1300,144 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
             ) : (
               <Empty
                 icon="psychology"
-                title={isFr ? "Dépose ton premier cours à gauche" : "Add your first course on the left"}
+                title={isFr ? "Commence avec un cours ou une photo" : "Start with a course or photo"}
                 text={
                   isFr
-                    ? "Tu peux importer un fichier PDF/DOCX, coller tes notes, ou choisir un livre déjà déposé dans la Bibliothèque."
-                    : "Upload a PDF/DOCX, paste lecture notes, or pick any resource directly from the Library."
+                    ? "Prends une photo de ton cahier ou tableau, importe un fichier (PDF/DOCX) ou sélectionne un document de la Bibliothèque."
+                    : "Snap a photo of your notes, upload a PDF/DOCX, or pick from the Library."
                 }
-                action={<Btn kind="secondary" onClick={() => setShowLibModal(true)}><Sym>auto_stories</Sym> {isFr ? "Choisir dans la Bibliothèque" : "Pick from Library"}</Btn>}
+                action={
+                  <div className="record-actions">
+                    <Btn onClick={() => setShowCourseImporter(true)}>
+                      <Sym>add_a_photo</Sym> {isFr ? "Photo / Fichier de cours" : "Photo / Course file"}
+                    </Btn>
+                    <Btn kind="secondary" onClick={() => setShowLibModal(true)}>
+                      <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+                    </Btn>
+                  </div>
+                }
               />
             )}
           </section>
         </div>
       )}
 
+      {showScheduleImporter && (
+        <Modal title={isFr ? "Déposer mon programme / emploi du temps" : "Upload weekly schedule"} onClose={() => setShowScheduleImporter(false)}>
+          <div className="form-stack">
+            <div className="study-upload-bar">
+              <button type="button" className="button button-primary" onClick={() => scheduleCameraRef.current?.click()} disabled={busySchedule}>
+                <Sym>photo_camera</Sym> {isFr ? "Photo / Galerie" : "Photo / Gallery"}
+              </button>
+              <button type="button" className="button button-secondary" onClick={() => scheduleFileRef.current?.click()} disabled={busySchedule}>
+                <Sym>upload_file</Sym> {isFr ? "PDF / DOCX / TXT" : "PDF / DOCX / TXT"}
+              </button>
+              <input ref={scheduleCameraRef} className="cache" type="file" accept="image/*" capture="environment" onChange={(e) => { void handleScheduleFile(e); }} />
+              <input ref={scheduleFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" onChange={(e) => { void handleScheduleFile(e); }} />
+            </div>
+
+            {schedulePhoto && (
+              <div className="study-photo-preview">
+                <img src={schedulePhoto.previewUrl} alt={schedulePhoto.name} />
+                <div>
+                  <strong>{schedulePhoto.name}</strong>
+                  <small>{isFr ? "L’IA va lire les horaires, matières et contrôles sur la photo." : "AI will read sessions and tests from the photo."}</small>
+                </div>
+                <button type="button" className="icon-button" aria-label={isFr ? "Retirer la photo" : "Remove photo"} onClick={() => setSchedulePhoto(null)}>×</button>
+              </div>
+            )}
+
+            <Field label={isFr ? "Intitulé (facultatif)" : "Title (optional)"}>
+              <input value={scheduleTitle} onChange={(e) => setScheduleTitle(e.target.value)} placeholder={isFr ? "Ex. Semaine 12" : "e.g. Week 12"} maxLength={120} />
+            </Field>
+
+            <Field label={isFr ? "Ou écris ton programme / précisions" : "Or paste schedule / details"}>
+              <textarea
+                rows={4}
+                value={scheduleInput}
+                onChange={(e) => setScheduleInput(e.target.value)}
+                maxLength={15000}
+                placeholder={isFr ? "Ex. Lundi 9h Chimie (pas compris), Mercredi Contrôle Maths…" : "e.g. Mon 9am Chemistry, Wed Math test…"}
+              />
+            </Field>
+
+            <div className="form-actions">
+              <Btn kind="secondary" onClick={() => setShowScheduleImporter(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
+              <Btn disabled={busySchedule || (!scheduleInput.trim() && !schedulePhoto)} onClick={() => { void handleAnalyzeSchedule(); }}>
+                <Sym>auto_awesome</Sym> {busySchedule ? (isFr ? "Analyse en cours…" : "Analyzing…") : (isFr ? "Analyser le programme" : "Analyze schedule")}
+              </Btn>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {showCourseImporter && (
+        <Modal title={isFr ? "Nouveau cours (Photo, fichier ou notes)" : "New course (Photo, file or notes)"} onClose={() => setShowCourseImporter(false)}>
+          <form className="form-stack" onSubmit={(e) => { void handleCreateCourseKit(e); }}>
+            <div className="study-upload-bar">
+              <button type="button" className="button button-primary" onClick={() => courseCameraRef.current?.click()} disabled={busyCourse}>
+                <Sym>photo_camera</Sym> {isFr ? "Photo / Galerie" : "Photo / Gallery"}
+              </button>
+              <button type="button" className="button button-secondary" onClick={() => courseFileRef.current?.click()} disabled={busyCourse}>
+                <Sym>upload_file</Sym> {isFr ? "Fichier" : "File"}
+              </button>
+              <Btn kind="quiet" onClick={() => { setShowCourseImporter(false); setShowLibModal(true); }}>
+                <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
+              </Btn>
+              <input ref={courseCameraRef} className="cache" type="file" accept="image/*" capture="environment" onChange={(e) => { void handleCourseFile(e); }} />
+              <input ref={courseFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" onChange={(e) => { void handleCourseFile(e); }} />
+            </div>
+
+            {coursePhoto && (
+              <div className="study-photo-preview">
+                <img src={coursePhoto.previewUrl} alt={coursePhoto.name} />
+                <div>
+                  <strong>{coursePhoto.name}</strong>
+                  <small>{isFr ? "Photo prête : résumé, schéma et QCM générés depuis l’image." : "Photo ready for summary, graph and quiz."}</small>
+                </div>
+                <button type="button" className="icon-button" aria-label={isFr ? "Retirer" : "Remove"} onClick={() => setCoursePhoto(null)}>×</button>
+              </div>
+            )}
+
+            {courseSourceName && !coursePhoto && (
+              <div className="study-source-line">
+                <Sym>description</Sym>
+                <span>{courseSourceName}</span>
+              </div>
+            )}
+
+            <div className="form-grid">
+              <Field label={isFr ? "Titre du cours" : "Course title"}>
+                <input value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} required maxLength={140} placeholder={isFr ? "Ex. Cinétique chimique" : "e.g. Kinetics"} />
+              </Field>
+              <Field label={isFr ? "Matière" : "Subject"}>
+                <input value={courseSubject} onChange={(e) => setCourseSubject(e.target.value)} maxLength={100} placeholder={isFr ? "Ex. Chimie" : "e.g. Chemistry"} />
+              </Field>
+            </div>
+
+            <Field label={coursePhoto ? (isFr ? "Précisions (facultatif)" : "Notes (optional)") : (isFr ? "Contenu / notes du cours" : "Course notes")}>
+              <textarea
+                rows={4}
+                value={courseText}
+                onChange={(e) => setCourseText(e.target.value)}
+                required={!coursePhoto}
+                maxLength={24000}
+                placeholder={coursePhoto ? (isFr ? "Tu peux préciser le chapitre ou une question…" : "Optional context…") : (isFr ? "Colle le cours ou charge un fichier ci-dessus…" : "Paste notes or upload above…")}
+              />
+            </Field>
+
+            <div className="form-actions">
+              <Btn kind="secondary" onClick={() => setShowCourseImporter(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
+              <Btn type="submit" disabled={busyCourse || (!courseText.trim() && !coursePhoto)}>
+                <Sym>auto_awesome</Sym> {busyCourse ? (isFr ? "Génération…" : "Building…") : (isFr ? "Générer résumé & QCM" : "Generate kit")}
+              </Btn>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {showAddTask && (
-        <Modal title={isFr ? "Ajouter au programme de la semaine" : "Add to weekly schedule"} onClose={() => setShowAddTask(false)}>
+        <Modal title={isFr ? "Ajouter une séance" : "Add session"} onClose={() => setShowAddTask(false)}>
           <form className="form-stack" onSubmit={addManualScheduleItem}>
             <div className="form-grid">
               <Field label={isFr ? "Matière" : "Subject"}>
@@ -1502,28 +1453,28 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                 </select>
               </Field>
             </div>
-            <Field label={isFr ? "Chapitre ou notion" : "Topic / Chapter"}>
-              <input name="topic" required maxLength={140} placeholder={isFr ? "Ex. Équilibres acido-basiques et pH" : "e.g. Acid-base equilibria"} />
+            <Field label={isFr ? "Chapitre ou notion" : "Topic"}>
+              <input name="topic" required maxLength={140} placeholder={isFr ? "Ex. Équilibres acido-basiques" : "e.g. Acid-base"} />
             </Field>
             <div className="form-grid">
-              <Field label={isFr ? "Date ou jour" : "Date or day"}>
+              <Field label={isFr ? "Date" : "Date"}>
                 <input name="dayOrDate" type="date" defaultValue={todayIso()} />
               </Field>
-              <Field label={isFr ? "Compréhension actuelle" : "Understanding"}>
+              <Field label={isFr ? "Niveau" : "Level"}>
                 <select name="mastery" defaultValue="a-reviser">
-                  <option value="non-compris">{isFr ? "Pas compris (rappel prioritaire)" : "Not understood"}</option>
+                  <option value="non-compris">{isFr ? "Pas compris" : "Need help"}</option>
                   <option value="a-reviser">{isFr ? "À réviser" : "To review"}</option>
                   <option value="en-cours">{isFr ? "En cours" : "In progress"}</option>
                   <option value="maitrise">{isFr ? "Maîtrisé" : "Mastered"}</option>
                 </select>
               </Field>
             </div>
-            <Field label={isFr ? "Remarques (facultatif)" : "Notes (optional)"}>
+            <Field label={isFr ? "Remarques (facultatif)" : "Notes"}>
               <textarea name="notes" rows={2} maxLength={300} />
             </Field>
             <div className="form-actions">
               <Btn kind="secondary" onClick={() => setShowAddTask(false)}>{isFr ? "Annuler" : "Cancel"}</Btn>
-              <Btn type="submit">{isFr ? "Enregistrer & synchroniser" : "Save & sync"}</Btn>
+              <Btn type="submit">{isFr ? "Enregistrer" : "Save"}</Btn>
             </div>
           </form>
         </Modal>
@@ -1534,11 +1485,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
           <div className="form-stack">
             <label className="search-field" style={{ maxWidth: "100%", marginBottom: 0 }}>
               <Sym>search</Sym>
-              <input
-                value={libQuery}
-                onChange={(e) => setLibQuery(e.target.value)}
-                placeholder={isFr ? "Filtrer par titre, matière ou auteur…" : "Filter by title, subject, author…"}
-              />
+              <input value={libQuery} onChange={(e) => setLibQuery(e.target.value)} placeholder={isFr ? "Titre, matière ou auteur…" : "Filter…"} />
             </label>
             {sortedLibrary.length ? (
               <div className="record-list" style={{ maxHeight: "360px", overflowY: "auto" }}>
@@ -1550,11 +1497,9 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                       <div className="record-details">
                         <h3>{item.title}</h3>
                         <p>{item.subject || item.author} · {sizeLabel(item.fileSize)}</p>
-                        {savedLibIds.includes(item.id) && <small>{isFr ? "Dans ton espace" : "Saved in your workspace"}</small>}
+                        {savedLibIds.includes(item.id) && <small>{isFr ? "Dans ton espace" : "Saved"}</small>}
                       </div>
-                      <Btn kind="secondary" onClick={() => { void importLibraryItem(item); }}>
-                        {isFr ? "Étudier" : "Study"}
-                      </Btn>
+                      <Btn kind="secondary" onClick={() => { void importLibraryItem(item); }}>{isFr ? "Étudier" : "Study"}</Btn>
                     </article>
                   );
                 })}
@@ -1563,7 +1508,7 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
               <Empty
                 icon="auto_stories"
                 title={isFr ? "Aucun document trouvé" : "No documents found"}
-                text={isFr ? "Dépose d’abord des supports dans la Bibliothèque ou importe un fichier depuis ton appareil." : "Upload documents to the Library first or upload from your device."}
+                text={isFr ? "Dépose d’abord un cours dans la Bibliothèque ou prends une photo directement." : "Upload documents to the Library first."}
                 action={<Btn onClick={() => { setShowLibModal(false); onNavigate("bibliotheque"); }}>{isFr ? "Ouvrir la Bibliothèque" : "Open Library"}</Btn>}
               />
             )}

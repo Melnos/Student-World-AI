@@ -98,12 +98,14 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
           <div className="mobile-brand"><span className="brand-mark"><SiteLogo size={28} /></span><strong>Student World AI</strong></div>
           <span className="topbar-context">{pageTitle}</span>
           <PeopleSearch me={account} shared={shared} update={update} onNavigate={onNavigate} />
-          <div className="topbar-user">
-            <span>{account.name}</span>
-            {org && account.org && <Badge tone={account.org.verification === "Vérifiée" ? "ok" : account.org.verification === "Refusée" ? "bad" : "warn"}>{account.org.verification}</Badge>}
-            <Avatar name={account.name} photo={account.photo} size={32} />
+          <div className="topbar-actions">
+            <div className="topbar-user">
+              <span>{account.name}</span>
+              {org && account.org && <Badge tone={account.org.verification === "Vérifiée" ? "ok" : account.org.verification === "Refusée" ? "bad" : "warn"}>{account.org.verification}</Badge>}
+              <Avatar name={account.name} photo={account.photo} size={32} />
+            </div>
+            <button className="icon-button topbar-logout" type="button" aria-label={t("logout", language)} title={t("logout", language)} onClick={onLogout}><Sym>logout</Sym></button>
           </div>
-          <button className="icon-button topbar-logout" type="button" aria-label={t("logout", language)} title={t("logout", language)} onClick={onLogout}><Sym>logout</Sym></button>
         </header>
         <main className="page-content">{children}<footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer></main>
       </div>

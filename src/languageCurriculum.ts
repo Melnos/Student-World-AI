@@ -15,6 +15,8 @@ export type LessonDef = {
   xp: number;
   vocab: VocabPair[];
   dialogue: { speaker: string; line: string; translation: string }[];
+  isDaily?: boolean;
+  dailySlot?: number;
 };
 
 export type LangMeta = {
@@ -410,6 +412,448 @@ export const CORE_LANGUAGES: LangMeta[] = [
   },
 ];
 
+// Large multi-topic daily pool so each day serves 12 distinct, varied lessons that rotate cleanly
+type DailyTheme = {
+  theme: string;
+  tip: string;
+  vocab: Record<LangCode, VocabPair[]>;
+};
+
+const DAILY_THEMES: DailyTheme[] = [
+  {
+    theme: "Technologie & Code",
+    tip: "Le vocabulaire technique est très utile pour les stages et projets d’équipe.",
+    vocab: {
+      en: [
+        { target: "Write clean code", translation: "Écrire un code propre" },
+        { target: "Fix a bug", translation: "Corriger un bogue" },
+        { target: "Share the file", translation: "Partager le fichier" },
+        { target: "Save your work", translation: "Enregistrer ton travail" },
+        { target: "Check the update", translation: "Vérifier la mise à jour" },
+        { target: "Test the app", translation: "Tester l’application" },
+      ],
+      fr: [
+        { target: "Écrire un programme", translation: "Write a program" },
+        { target: "Corriger une erreur", translation: "Fix an error" },
+        { target: "Enregistrer le dossier", translation: "Save the folder" },
+        { target: "Partager le lien", translation: "Share the link" },
+        { target: "Mettre à jour", translation: "Update" },
+        { target: "Vérifier la connexion", translation: "Check the connection" },
+      ],
+      es: [
+        { target: "Escribir código", translation: "Écrire du code" },
+        { target: "Guardar el archivo", translation: "Enregistrer le fichier" },
+        { target: "Compartir el enlace", translation: "Partager le lien" },
+        { target: "Probar la aplicación", translation: "Tester l’application" },
+        { target: "Buscar una solución", translation: "Chercher une solution" },
+        { target: "Trabajar en línea", translation: "Travailler en ligne" },
+      ],
+      de: [
+        { target: "Daten speichern", translation: "Enregistrer des données" },
+        { target: "Einen Fehler finden", translation: "Trouver une erreur" },
+        { target: "Die Datei teilen", translation: "Partager le fichier" },
+        { target: "Am Projekt arbeiten", translation: "Travailler sur le projet" },
+        { target: "Das Programm starten", translation: "Lancer le programme" },
+        { target: "Eine Lösung suchen", translation: "Chercher une solution" },
+      ],
+      pt: [
+        { target: "Salvar o arquivo", translation: "Enregistrer le fichier" },
+        { target: "Testar o sistema", translation: "Tester le système" },
+        { target: "Compartilhar ideias", translation: "Partager des idées" },
+        { target: "Resolver o problema", translation: "Résoudre le problème" },
+        { target: "Criar um projeto", translation: "Créer un projet" },
+        { target: "Enviar mensagem", translation: "Envoyer un message" },
+      ],
+      ja: [
+        { target: "パソコン", translation: "Ordinateur", phonetic: "Pasokon" },
+        { target: "プログラム", translation: "Programme", phonetic: "Puroguramu" },
+        { target: "ほぞんする", translation: "Sauvegarder", phonetic: "Hozon suru" },
+        { target: "しつもん", translation: "Question", phonetic: "Shitsumon" },
+        { target: "かいけつ", translation: "Solution", phonetic: "Kaiketsu" },
+        { target: "プロジェクト", translation: "Projet", phonetic: "Purojekuto" },
+      ],
+    },
+  },
+  {
+    theme: "Sciences & Laboratoire",
+    tip: "Apprends à décrire une expérience, un résultat et une mesure précise.",
+    vocab: {
+      en: [
+        { target: "Measure the volume", translation: "Mesurer le volume" },
+        { target: "Observe the reaction", translation: "Observer la réaction" },
+        { target: "Analyze the data", translation: "Analyser les données" },
+        { target: "Compare the results", translation: "Comparer les résultats" },
+        { target: "Write a report", translation: "Rédiger un rapport" },
+        { target: "Check the temperature", translation: "Vérifier la température" },
+      ],
+      fr: [
+        { target: "Mesurer la masse", translation: "Measure the mass" },
+        { target: "Observer le résultat", translation: "Observe the result" },
+        { target: "Analyser les chiffres", translation: "Analyze the figures" },
+        { target: "Rédiger un compte rendu", translation: "Write a lab report" },
+        { target: "Comparer deux courbes", translation: "Compare two curves" },
+        { target: "Vérifier l’hypothèse", translation: "Test the hypothesis" },
+      ],
+      es: [
+        { target: "Medir el tiempo", translation: "Mesurer le temps" },
+        { target: "Analizar los datos", translation: "Analyser les données" },
+        { target: "Comparar resultados", translation: "Comparer des résultats" },
+        { target: "Escribir el informe", translation: "Rédiger le rapport" },
+        { target: "Probar la teoría", translation: "Tester la théorie" },
+        { target: "Observar el cambio", translation: "Observer le changement" },
+      ],
+      de: [
+        { target: "Daten analysieren", translation: "Analyser les données" },
+        { target: "Das Ergebnis prüfen", translation: "Vérifier le résultat" },
+        { target: "Die Temperatur messen", translation: "Mesurer la température" },
+        { target: "Einen Bericht schreiben", translation: "Rédiger un rapport" },
+        { target: "Zwei Werte vergleichen", translation: "Comparer deux valeurs" },
+        { target: "Im Labor arbeiten", translation: "Travailler au laboratoire" },
+      ],
+      pt: [
+        { target: "Analisar os dados", translation: "Analyser les données" },
+        { target: "Medir a distância", translation: "Mesurer la distance" },
+        { target: "Escrever o relatório", translation: "Rédiger le rapport" },
+        { target: "Comparar os resultados", translation: "Comparer les résultats" },
+        { target: "Observar a reação", translation: "Observer la réaction" },
+        { target: "Confirmar a hipótese", translation: "Confirmer l’hypothèse" },
+      ],
+      ja: [
+        { target: "かがく", translation: "Science / Chimie", phonetic: "Kagaku" },
+        { target: "じっけん", translation: "Expérience", phonetic: "Jikken" },
+        { target: "データ", translation: "Données", phonetic: "Dēta" },
+        { target: "けっか", translation: "Résultat", phonetic: "Kekka" },
+        { target: "ほうこく", translation: "Rapport", phonetic: "Hōkoku" },
+        { target: "ぶんせき", translation: "Analyse", phonetic: "Bunseki" },
+      ],
+    },
+  },
+  {
+    theme: "Voyage & Transports",
+    tip: "Indispensable quand tu pars en échange universitaire ou en stage à l’étranger.",
+    vocab: {
+      en: [
+        { target: "Book a ticket", translation: "Réserver un billet" },
+        { target: "Find the platform", translation: "Trouver le quai" },
+        { target: "Arrive on time", translation: "Arriver à l’heure" },
+        { target: "Carry my luggage", translation: "Porter mes bagages" },
+        { target: "Take the bus", translation: "Prendre le bus" },
+        { target: "Ask for directions", translation: "Demander son chemin" },
+      ],
+      fr: [
+        { target: "Prendre le train", translation: "Take the train" },
+        { target: "Réserver une place", translation: "Book a seat" },
+        { target: "Arriver en avance", translation: "Arrive early" },
+        { target: "Trouver l’adresse", translation: "Find the address" },
+        { target: "Traverser la rue", translation: "Cross the street" },
+        { target: "Montrer son billet", translation: "Show your ticket" },
+      ],
+      es: [
+        { target: "Comprar un billete", translation: "Acheter un billet" },
+        { target: "Tomar el autobús", translation: "Prendre le bus" },
+        { target: "Llegar a tiempo", translation: "Arriver à l’heure" },
+        { target: "Buscar la estación", translation: "Chercher la gare" },
+        { target: "Llevar la maleta", translation: "Porter la valise" },
+        { target: "Seguir todo recto", translation: "Continuer tout droit" },
+      ],
+      de: [
+        { target: "Eine Fahrkarte kaufen", translation: "Acheter un billet" },
+        { target: "Den Zug nehmen", translation: "Prendre le train" },
+        { target: "Pünktlich ankommen", translation: "Arriver à l’heure" },
+        { target: "Nach dem Weg fragen", translation: "Demander le chemin" },
+        { target: "Am Bahnhof warten", translation: "Attendre à la gare" },
+        { target: "Nach links gehen", translation: "Aller à gauche" },
+      ],
+      pt: [
+        { target: "Comprar uma passagem", translation: "Acheter un billet" },
+        { target: "Pegar o ônibus", translation: "Prendre le bus" },
+        { target: "Chegar no horário", translation: "Arriver à l’heure" },
+        { target: "Procurar o endereço", translation: "Chercher l’adresse" },
+        { target: "Virar à direita", translation: "Tourner à droite" },
+        { target: "Ir para o aeroporto", translation: "Aller à l’aéroport" },
+      ],
+      ja: [
+        { target: "えき", translation: "Gare / Station", phonetic: "Eki" },
+        { target: "きっぷ", translation: "Billet", phonetic: "Kippu" },
+        { target: "でんしゃ", translation: "Train", phonetic: "Densha" },
+        { target: "バス", translation: "Bus", phonetic: "Basu" },
+        { target: "みぎ", translation: "Droite", phonetic: "Migi" },
+        { target: "ひだり", translation: "Gauche", phonetic: "Hidari" },
+      ],
+    },
+  },
+  {
+    theme: "Gestion du temps & Révisions",
+    tip: "Parler de son emploi du temps aide à organiser ses projets de groupe.",
+    vocab: {
+      en: [
+        { target: "Every morning", translation: "Chaque matin" },
+        { target: "Before the exam", translation: "Avant l’examen" },
+        { target: "Review my notes", translation: "Relire mes notes" },
+        { target: "Stay focused", translation: "Rester concentré" },
+        { target: "Plan the week", translation: "Planifier la semaine" },
+        { target: "Finish on Friday", translation: "Terminer vendredi" },
+      ],
+      fr: [
+        { target: "Planifier la semaine", translation: "Plan the week" },
+        { target: "Réviser un chapitre", translation: "Review a chapter" },
+        { target: "Rester concentré", translation: "Stay focused" },
+        { target: "Rendre le devoir", translation: "Hand in the assignment" },
+        { target: "Prendre des notes", translation: "Take notes" },
+        { target: "Fixer un objectif", translation: "Set a goal" },
+      ],
+      es: [
+        { target: "Repasar las notas", translation: "Relire les notes" },
+        { target: "Planificar la semana", translation: "Planifier la semaine" },
+        { target: "Antes del examen", translation: "Avant l’examen" },
+        { target: "Cada mañana", translation: "Chaque matin" },
+        { target: "Terminar la tarea", translation: "Terminer le devoir" },
+        { target: "Estudiar con calma", translation: "Étudier calmement" },
+      ],
+      de: [
+        { target: "Für die Prüfung lernen", translation: "Réviser pour l’examen" },
+        { target: "Die Woche planen", translation: "Planifier la semaine" },
+        { target: "Jeden Morgen", translation: "Chaque matin" },
+        { target: "Notizen lesen", translation: "Lire des notes" },
+        { target: "Ein Ziel setzen", translation: "Fixer un objectif" },
+        { target: "Rechtzeitig fertig sein", translation: "Finir à temps" },
+      ],
+      pt: [
+        { target: "Revisar os apontamentos", translation: "Relire les notes" },
+        { target: "Planejar a semana", translation: "Planifier la semaine" },
+        { target: "Antes da prova", translation: "Avant l’examen" },
+        { target: "Manter o foco", translation: "Rester concentré" },
+        { target: "Entregar o trabalho", translation: "Rendre le travail" },
+        { target: "Estudar todos os dias", translation: "Étudier tous les jours" },
+      ],
+      ja: [
+        { target: "まいにち", translation: "Tous les jours", phonetic: "Mainichi" },
+        { target: "よてい", translation: "Programme / Planning", phonetic: "Yotei" },
+        { target: "しゅくだい", translation: "Devoir", phonetic: "Shukudai" },
+        { target: "ふくしゅう", translation: "Révision", phonetic: "Fukushū" },
+        { target: "ノート", translation: "Cahier / Notes", phonetic: "Nōto" },
+        { target: "もくひょう", translation: "Objectif", phonetic: "Mokuhyō" },
+      ],
+    },
+  },
+  {
+    theme: "Logement & Vie quotidienne",
+    tip: "Essentiel pour louer un studio étudiant ou discuter avec des colocataires.",
+    vocab: {
+      en: [
+        { target: "Rent a room", translation: "Louer une chambre" },
+        { target: "Sign the contract", translation: "Signer le contrat" },
+        { target: "Pay the rent", translation: "Payer le loyer" },
+        { target: "Near the campus", translation: "Près du campus" },
+        { target: "Clean the kitchen", translation: "Nettoyer la cuisine" },
+        { target: "Turn on the light", translation: "Allumer la lumière" },
+      ],
+      fr: [
+        { target: "Chercher un logement", translation: "Look for housing" },
+        { target: "Signer le bail", translation: "Sign the lease" },
+        { target: "Près du campus", translation: "Near campus" },
+        { target: "Payer le loyer", translation: "Pay the rent" },
+        { target: "Ouvrir la fenêtre", translation: "Open the window" },
+        { target: "Partager un appartement", translation: "Share an apartment" },
+      ],
+      es: [
+        { target: "Alquilar una habitación", translation: "Louer une chambre" },
+        { target: "Cerca del campus", translation: "Près du campus" },
+        { target: "Firmar el contrato", translation: "Signer le contrat" },
+        { target: "Pagar el alquiler", translation: "Payer le loyer" },
+        { target: "Abrir la ventana", translation: "Ouvrir la fenêtre" },
+        { target: "Compartir piso", translation: "Partager un appartement" },
+      ],
+      de: [
+        { target: "Ein Zimmer mieten", translation: "Louer une chambre" },
+        { target: "In der Nähe wohnen", translation: "Habiter à proximité" },
+        { target: "Die Miete zahlen", translation: "Payer le loyer" },
+        { target: "Den Vertrag unterschreiben", translation: "Signer le contrat" },
+        { target: "Das Fenster öffnen", translation: "Ouvrir la fenêtre" },
+        { target: "Eine Wohnung teilen", translation: "Partager un appartement" },
+      ],
+      pt: [
+        { target: "Alugar um quarto", translation: "Louer une chambre" },
+        { target: "Perto da faculdade", translation: "Près de la fac" },
+        { target: "Assinar o contrato", translation: "Signer le contrat" },
+        { target: "Pagar o aluguel", translation: "Payer le loyer" },
+        { target: "Abrir a janela", translation: "Ouvrir la fenêtre" },
+        { target: "Dividir apartamento", translation: "Partager un appartement" },
+      ],
+      ja: [
+        { target: "へや", translation: "Chambre", phonetic: "Heya" },
+        { target: "アパート", translation: "Appartement", phonetic: "Apāto" },
+        { target: "やちん", translation: "Loyer", phonetic: "Yachin" },
+        { target: "ちかい", translation: "Proche", phonetic: "Chikai" },
+        { target: "かぎ", translation: "Clé", phonetic: "Kagi" },
+        { target: "でんき", translation: "Électricité / Lumière", phonetic: "Denki" },
+      ],
+    },
+  },
+  {
+    theme: "Restauration & Convivialité",
+    tip: "Commander un repas, signaler une allergie ou partager un café sur le campus.",
+    vocab: {
+      en: [
+        { target: "Have lunch together", translation: "Déjeuner ensemble" },
+        { target: "A glass of water", translation: "Un verre d’eau" },
+        { target: "Check the menu", translation: "Regarder le menu" },
+        { target: "Pay by card", translation: "Payer par carte" },
+        { target: "It is delicious", translation: "C’est délicieux" },
+        { target: "With no sugar", translation: "Sans sucre" },
+      ],
+      fr: [
+        { target: "Déjeuner à midi", translation: "Have lunch at noon" },
+        { target: "Un verre d’eau", translation: "A glass of water" },
+        { target: "Prendre un café", translation: "Have a coffee" },
+        { target: "Régler par carte", translation: "Pay by card" },
+        { target: "C’est très bon", translation: "It is very good" },
+        { target: "L’addition s’il vous plaît", translation: "The bill please" },
+      ],
+      es: [
+        { target: "Almorzar juntos", translation: "Déjeuner ensemble" },
+        { target: "Un vaso de agua", translation: "Un verre d’eau" },
+        { target: "Pagar con tarjeta", translation: "Payer par carte" },
+        { target: "Sin azúcar", translation: "Sans sucre" },
+        { target: "La cuenta por favor", translation: "L’addition s’il vous plaît" },
+        { target: "Está delicioso", translation: "C’est délicieux" },
+      ],
+      de: [
+        { target: "Zusammen essen", translation: "Manger ensemble" },
+        { target: "Ein Glas Wasser", translation: "Un verre d’eau" },
+        { target: "Mit Karte zahlen", translation: "Payer par carte" },
+        { target: "Ohne Zucker", translation: "Sans sucre" },
+        { target: "Die Rechnung bitte", translation: "L’addition s’il vous plaît" },
+        { target: "Es schmeckt gut", translation: "C’est bon" },
+      ],
+      pt: [
+        { target: "Almoçar juntos", translation: "Déjeuner ensemble" },
+        { target: "Um copo de água", translation: "Un verre d’eau" },
+        { target: "Pagar com cartão", translation: "Payer par carte" },
+        { target: "Sem açúcar", translation: "Sans sucre" },
+        { target: "A conta por favor", translation: "L’addition s’il vous plaît" },
+        { target: "Está muito bom", translation: "C’est très bon" },
+      ],
+      ja: [
+        { target: "みず", translation: "Eau", phonetic: "Mizu" },
+        { target: "コーヒー", translation: "Café", phonetic: "Kōhī" },
+        { target: "おいしい", translation: "Délicieux", phonetic: "Oishii" },
+        { target: "メニュー", translation: "Menu", phonetic: "Menyū" },
+        { target: "カード", translation: "Carte", phonetic: "Kādo" },
+        { target: "ひるごはん", translation: "Déjeuner", phonetic: "Hirugohan" },
+      ],
+    },
+  },
+  {
+    theme: "Santé & Bien-être",
+    tip: "Savoir expliquer comment on se sent ou prendre un rendez-vous médical.",
+    vocab: {
+      en: [
+        { target: "See a doctor", translation: "Consulter un médecin" },
+        { target: "Take some rest", translation: "Se reposer un peu" },
+        { target: "Drink more water", translation: "Boire plus d’eau" },
+        { target: "Book an appointment", translation: "Prendre rendez-vous" },
+        { target: "Feel much better", translation: "Se sentir bien mieux" },
+        { target: "Sleep eight hours", translation: "Dormir huit heures" },
+      ],
+      fr: [
+        { target: "Prendre rendez-vous", translation: "Make an appointment" },
+        { target: "Se reposer aujourd’hui", translation: "Rest today" },
+        { target: "Boire de l’eau", translation: "Drink water" },
+        { target: "Aller à la pharmacie", translation: "Go to the pharmacy" },
+        { target: "Se sentir mieux", translation: "Feel better" },
+        { target: "Faire du sport", translation: "Exercise / Do sports" },
+      ],
+      es: [
+        { target: "Pedir una cita", translation: "Prendre rendez-vous" },
+        { target: "Descansar un poco", translation: "Se reposer un peu" },
+        { target: "Beber más agua", translation: "Boire plus d’eau" },
+        { target: "Sentirse mejor", translation: "Se sentir mieux" },
+        { target: "Ir a la farmacia", translation: "Aller à la pharmacie" },
+        { target: "Dormir bien", translation: "Bien dormir" },
+      ],
+      de: [
+        { target: "Einen Termin machen", translation: "Prendre rendez-vous" },
+        { target: "Sich ausruhen", translation: "Se reposer" },
+        { target: "Viel Wasser trinken", translation: "Boire beaucoup d’eau" },
+        { target: "Sich besser fühlen", translation: "Se sentir mieux" },
+        { target: "Zum Arzt gehen", translation: "Aller chez le médecin" },
+        { target: "Gesund bleiben", translation: "Rester en bonne santé" },
+      ],
+      pt: [
+        { target: "Marcar uma consulta", translation: "Prendre rendez-vous" },
+        { target: "Descansar um pouco", translation: "Se reposer un peu" },
+        { target: "Beber mais água", translation: "Boire plus d’eau" },
+        { target: "Sentir-se melhor", translation: "Se sentir mieux" },
+        { target: "Ir à farmácia", translation: "Aller à la pharmacie" },
+        { target: "Dormir oito horas", translation: "Dormir huit heures" },
+      ],
+      ja: [
+        { target: "びょういん", translation: "Hôpital / Clinique", phonetic: "Byōin" },
+        { target: "くすり", translation: "Médicament", phonetic: "Kusuri" },
+        { target: "やすむ", translation: "Se reposer", phonetic: "Yasumu" },
+        { target: "げんき", translation: "En forme", phonetic: "Genki" },
+        { target: "ねむい", translation: "Avoir sommeil", phonetic: "Nemui" },
+        { target: "よやく", translation: "Rendez-vous / Réservation", phonetic: "Yoyaku" },
+      ],
+    },
+  },
+  {
+    theme: "Travail d’équipe & Débats",
+    tip: "Exprimer ton accord, nuancer une idée et proposer une piste en réunion.",
+    vocab: {
+      en: [
+        { target: "I agree with you", translation: "Je suis d’accord avec toi" },
+        { target: "In my opinion", translation: "À mon avis" },
+        { target: "Good point", translation: "Bonne remarque" },
+        { target: "Let us try this", translation: "Essayons ceci" },
+        { target: "Explain your idea", translation: "Explique ton idée" },
+        { target: "Work side by side", translation: "Travailler côte à côte" },
+      ],
+      fr: [
+        { target: "À mon avis", translation: "In my opinion" },
+        { target: "Je suis d’accord", translation: "I agree" },
+        { target: "Bonne remarque", translation: "Good point" },
+        { target: "Donner un exemple", translation: "Give an example" },
+        { target: "Proposer une idée", translation: "Suggest an idea" },
+        { target: "Prendre une décision", translation: "Make a decision" },
+      ],
+      es: [
+        { target: "Estoy de acuerdo", translation: "Je suis d’accord" },
+        { target: "En mi opinión", translation: "À mon avis" },
+        { target: "Buena idea", translation: "Bonne idée" },
+        { target: "Dar un ejemplo", translation: "Donner un exemple" },
+        { target: "Explicar el plan", translation: "Expliquer le plan" },
+        { target: "Decidir juntos", translation: "Décider ensemble" },
+      ],
+      de: [
+        { target: "Ich stimme zu", translation: "Je suis d’accord" },
+        { target: "Meiner Meinung nach", translation: "À mon avis" },
+        { target: "Eine gute Idee", translation: "Une bonne idée" },
+        { target: "Ein Beispiel geben", translation: "Donner un exemple" },
+        { target: "Den Plan erklären", translation: "Expliquer le plan" },
+        { target: "Zusammen entscheiden", translation: "Décider ensemble" },
+      ],
+      pt: [
+        { target: "Eu concordo", translation: "Je suis d’accord" },
+        { target: "Na minha opinião", translation: "À mon avis" },
+        { target: "Boa ideia", translation: "Bonne idée" },
+        { target: "Dar um exemplo", translation: "Donner un exemple" },
+        { target: "Explicar o plano", translation: "Expliquer le plan" },
+        { target: "Decidir juntos", translation: "Décider ensemble" },
+      ],
+      ja: [
+        { target: "さんせい", translation: "D’accord", phonetic: "Sansei" },
+        { target: "いけん", translation: "Opinion / Avis", phonetic: "Iken" },
+        { target: "いいアイデア", translation: "Bonne idée", phonetic: "Ii aidea" },
+        { target: "たとえば", translation: "Par exemple", phonetic: "Tatoeba" },
+        { target: "せつめい", translation: "Explication", phonetic: "Setsumei" },
+        { target: "きょうりょく", translation: "Coopération", phonetic: "Kyōryoku" },
+      ],
+    },
+  },
+];
+
 export type LangState = {
   xp: number;
   hearts: number;
@@ -425,6 +869,7 @@ export type LangState = {
 
 const MAX_HEARTS = 5;
 const HEART_REGEN_MS = 30 * 60 * 1000;
+export const DAILY_LESSON_COUNT = 12;
 
 export function todayKey(): string {
   const d = new Date();
@@ -434,6 +879,95 @@ export function todayKey(): string {
 function yesterdayKey(): string {
   const d = new Date(Date.now() - 86400000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededShuffle<T>(items: T[], seedNum: number): T[] {
+  const arr = [...items];
+  let s = seedNum || 1;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+  }
+  return arr;
+}
+
+export function getDailyLessons(code: LangCode, dateKey = todayKey()): LessonDef[] {
+  const lang = findLang(code);
+  const allStaticVocab = lang.lessons.flatMap((l) => l.vocab);
+  const themeCards = DAILY_THEMES.map((t, idx) => ({
+    title: t.theme,
+    tip: t.tip,
+    vocab: t.vocab[code] ?? t.vocab.en,
+    idx,
+  }));
+
+  // Build 12 distinct daily cards combining rotating themes + unit refreshes (never identical day to day)
+  const daySeed = hashSeed(`${code}:${dateKey}`);
+  const rotatedThemes = seededShuffle(themeCards, daySeed);
+  const rotatedUnits = seededShuffle(lang.lessons, daySeed ^ 0x9e3779b9);
+
+  const modes = [
+    { prefix: "Vocabulaire", xp: 20 },
+    { prefix: "Écoute & sens", xp: 25 },
+    { prefix: "Mise en situation", xp: 25 },
+    { prefix: "Sprint expressions", xp: 30 },
+  ];
+
+  const list: LessonDef[] = [];
+  for (let slot = 0; slot < DAILY_LESSON_COUNT; slot++) {
+    const mode = modes[slot % modes.length]!;
+    const slotNum = slot + 1;
+    const slotSeed = hashSeed(`${code}:${dateKey}:slot:${slotNum}`);
+
+    let title = "";
+    let tip = "";
+    let pool: VocabPair[] = [];
+
+    if (slot < rotatedThemes.length) {
+      const th = rotatedThemes[slot]!;
+      title = `${mode.prefix} · ${th.title}`;
+      tip = th.tip;
+      const mixedExtra = seededShuffle(allStaticVocab, slotSeed).slice(0, 2);
+      pool = seededShuffle([...th.vocab, ...mixedExtra], slotSeed).slice(0, 5);
+    } else {
+      const u = rotatedUnits[(slot - rotatedThemes.length) % rotatedUnits.length]!;
+      const secondaryTheme = rotatedThemes[slot % rotatedThemes.length]!;
+      title = `Défi mixte · ${u.title} & ${secondaryTheme.title}`;
+      tip = `${u.tip} Combine les expressions de plusieurs thèmes.`;
+      pool = seededShuffle([...u.vocab, ...secondaryTheme.vocab], slotSeed).slice(0, 5);
+    }
+
+    const d1 = pool[0];
+    const d2 = pool[1] ?? pool[0];
+    list.push({
+      id: `daily-${code}-${dateKey}-${slotNum}`,
+      unit: 99,
+      unitTitle: `Programme du jour (${dateKey})`,
+      title,
+      tip,
+      xp: mode.xp,
+      vocab: pool,
+      dialogue: d1 && d2
+        ? [
+            { speaker: "A", line: d1.target, translation: d1.translation },
+            { speaker: "B", line: d2.target, translation: d2.translation },
+          ]
+        : [],
+      isDaily: true,
+      dailySlot: slotNum,
+    });
+  }
+  return list;
 }
 
 export function defaultLangState(): LangState {
@@ -459,7 +993,6 @@ export function loadLangState(ownerId: string): LangState {
     const raw = window.localStorage.getItem(storageKey(ownerId));
     const parsed = raw ? (JSON.parse(raw) as Partial<LangState>) : {};
     const state: LangState = { ...defaultLangState(), ...parsed };
-    // Auto-regenerate hearts over time
     if (state.hearts < MAX_HEARTS && state.lastHeartLossAt > 0) {
       const gained = Math.floor((Date.now() - state.lastHeartLossAt) / HEART_REGEN_MS);
       if (gained > 0) {
@@ -520,7 +1053,11 @@ export function consumeHeart(state: LangState): LangState {
 
 export function getLangSummary(ownerId: string): { langLessons: number; langStreak: number; langLanguages: number; langXp: number } {
   const s = loadLangState(ownerId);
-  const langs = new Set(s.completedLessonIds.map((id) => id.split("-")[0]).filter(Boolean));
+  const langs = new Set(
+    s.completedLessonIds
+      .map((id) => (id.startsWith("daily-") ? id.split("-")[1] : id.split("-")[0]))
+      .filter(Boolean),
+  );
   return {
     langLessons: s.completedLessonIds.length,
     langStreak: s.streak,
@@ -544,6 +1081,18 @@ export function findLang(code: string): LangMeta {
 }
 
 export function findLessonById(lessonId: string): { lang: LangMeta; lesson: LessonDef; index: number } | null {
+  if (lessonId.startsWith("daily-")) {
+    // Format: daily-<code:2>-<YYYY-MM-DD>-<slot>
+    const match = /^daily-([a-z]{2})-(\d{4}-\d{2}-\d{2})-(\d+)$/.exec(lessonId);
+    if (match) {
+      const code = match[1] as LangCode;
+      const dateStr = match[2]!;
+      const lang = findLang(code);
+      const daily = getDailyLessons(code, dateStr);
+      const idx = daily.findIndex((l) => l.id === lessonId);
+      if (idx >= 0) return { lang, lesson: daily[idx]!, index: idx };
+    }
+  }
   for (const lang of CORE_LANGUAGES) {
     const idx = lang.lessons.findIndex((l) => l.id === lessonId);
     if (idx >= 0) return { lang, lesson: lang.lessons[idx]!, index: idx };
@@ -558,35 +1107,30 @@ export type Exercise =
   | { kind: "match"; prompt: string; pairs: VocabPair[]; explain: string }
   | { kind: "type"; prompt: string; answer: string; hint?: string; explain: string };
 
-function rotate<T>(arr: T[], shift: number): T[] {
-  if (arr.length === 0) return arr;
-  const s = ((shift % arr.length) + arr.length) % arr.length;
-  return [...arr.slice(s), ...arr.slice(0, s)];
-}
-
-export function buildExercises(lang: LangMeta, lesson: LessonDef): Exercise[] {
-  const v = lesson.vocab;
+export function buildExercises(lang: LangMeta, lesson: LessonDef, variantSeed = 0): Exercise[] {
+  const seed = hashSeed(`${lesson.id}:${variantSeed}`);
+  const v = seededShuffle(lesson.vocab, seed);
   const out: Exercise[] = [];
+
   if (v.length >= 4) {
-    // 1. MCQ translation
     out.push({
       kind: "mcq",
       prompt: `Que signifie « ${v[0]!.target} » ?`,
       speakText: v[0]!.target,
-      options: rotate([v[0]!.translation, v[1]!.translation, v[2]!.translation, v[3]!.translation], 1),
+      options: seededShuffle([v[0]!.translation, v[1]!.translation, v[2]!.translation, v[3]!.translation], seed + 1),
       answer: v[0]!.translation,
       explain: `« ${v[0]!.target} »${v[0]!.phonetic ? ` (${v[0]!.phonetic})` : ""} signifie « ${v[0]!.translation} ».`,
     });
-    // 2. Listen & choose
+
     out.push({
       kind: "listen",
       prompt: "Écoute attentivement et choisis la bonne traduction :",
       speakText: v[1]!.target,
-      options: rotate([v[1]!.translation, v[0]!.translation, v[2]!.translation, v[3]!.translation], 2),
+      options: seededShuffle([v[1]!.translation, v[0]!.translation, v[2]!.translation, v[3]!.translation], seed + 2),
       answer: v[1]!.translation,
       explain: `Tu as entendu « ${v[1]!.target} » (${v[1]!.translation}).`,
     });
-    // 3. Pair matching
+
     out.push({
       kind: "match",
       prompt: "Associe chaque expression à sa traduction :",
@@ -594,7 +1138,7 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef): Exercise[] {
       explain: "Excellent réflexe de mémorisation !",
     });
   }
-  // 4. Word bank build (pick a multi-word phrase if available)
+
   const phrase = v.find((p) => p.target.includes(" ") && p.target.split(" ").length >= 2) ?? v[2] ?? v[0];
   if (phrase) {
     const words = phrase.target.split(/\s+/).filter(Boolean);
@@ -607,7 +1151,7 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef): Exercise[] {
       out.push({
         kind: "build",
         prompt: `Construis en ${lang.name} : « ${phrase.translation} »`,
-        tokens: rotate([...words, ...distractors], 2),
+        tokens: seededShuffle([...words, ...distractors], seed + 3),
         answer: phrase.target,
         explain: `La bonne phrase est : « ${phrase.target} ».`,
       });
@@ -615,13 +1159,13 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef): Exercise[] {
       out.push({
         kind: "mcq",
         prompt: `Comment dit-on « ${phrase.translation} » en ${lang.name} ?`,
-        options: rotate(v.slice(0, 4).map((x) => x.target), 3),
+        options: seededShuffle(v.slice(0, 4).map((x) => x.target), seed + 4),
         answer: phrase.target,
         explain: `« ${phrase.translation} » se dit « ${phrase.target} ».`,
       });
     }
   }
-  // 5. Type answer (final challenge)
+
   const finalItem = v[v.length - 1] ?? v[0];
   if (finalItem) {
     out.push({
@@ -632,5 +1176,8 @@ export function buildExercises(lang: LangMeta, lesson: LessonDef): Exercise[] {
       explain: `Réponse attendue : « ${finalItem.target} ».`,
     });
   }
-  return out;
+
+  return out.length > 2 && variantSeed % 2 === 1
+    ? [out[1]!, out[0]!, ...out.slice(2)]
+    : out;
 }

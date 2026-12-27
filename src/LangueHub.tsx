@@ -3,8 +3,11 @@ import type { AppData, PageId } from "./types";
 import { Sym } from "./ui";
 import {
   CORE_LANGUAGES,
+  DAILY_LESSON_COUNT,
+  getDailyLessons,
   loadLangState,
   saveLangState,
+  todayKey,
   type LangCode,
   type LangState,
 } from "./languageCurriculum";
@@ -28,6 +31,9 @@ export default function LangueHub({
   }, [uid]);
 
   const lang = CORE_LANGUAGES.find((l) => l.code === state.selectedLang) ?? CORE_LANGUAGES[0]!;
+  const today = todayKey();
+  const dailyLessons = getDailyLessons(lang.code, today);
+  const dailyDoneCount = dailyLessons.filter((l) => state.completedLessonIds.includes(l.id)).length;
 
   const updateState = (fn: (s: LangState) => LangState) => {
     setState((curr) => {
@@ -54,7 +60,6 @@ export default function LangueHub({
     navigate("lecon-langue", lessonId);
   };
 
-  // Group lessons by unit
   const units = Array.from(new Set(lang.lessons.map((l) => l.unit))).map((unitNum) => ({
     num: unitNum,
     title: lang.lessons.find((l) => l.unit === unitNum)?.unitTitle ?? `Unité ${unitNum}`,
@@ -63,6 +68,7 @@ export default function LangueHub({
 
   const completedCountInLang = lang.lessons.filter((l) => state.completedLessonIds.includes(l.id)).length;
   const pct = Math.round((completedCountInLang / Math.max(1, lang.lessons.length)) * 100);
+  const nextDaily = dailyLessons.find((l) => !state.completedLessonIds.includes(l.id)) ?? dailyLessons[0]!;
 
   return (
     <div className="duo-hub">
@@ -71,12 +77,11 @@ export default function LangueHub({
           <p className="eyebrow">Student World AI · Langues</p>
           <h1>Parcours de langues</h1>
           <p className="page-description">
-            Un vrai entraînement progressif avec écoute audio, exercices variés, série quotidienne et XP.
+            {DAILY_LESSON_COUNT} nouvelles leçons variées chaque jour, avec écoute audio et exercices interactifs.
           </p>
         </div>
       </div>
 
-      {/* Live Duolingo-style stats strip */}
       <section className="duo-stats-strip" aria-label="Tes statistiques de langues">
         <div className="duo-stat">
           <Sym>local_fire_department</Sym>
@@ -100,22 +105,20 @@ export default function LangueHub({
           </div>
         </div>
         <div className="duo-stat">
-          <Sym>ac_unit</Sym>
+          <Sym>today</Sym>
           <div>
-            <strong className="tabular-nums">{state.streakFreezes}</strong>
-            <small>Gels de série</small>
+            <strong className="tabular-nums">{dailyDoneCount}/{DAILY_LESSON_COUNT}</strong>
+            <small>Leçons du jour</small>
           </div>
         </div>
       </section>
 
-      {/* Core 6 languages switcher */}
       <section className="card">
         <div className="section-title-row">
           <div>
             <p className="eyebrow">6 langues essentielles</p>
             <h2>Choisis ta langue d’entraînement</h2>
           </div>
-          <span className="muted small">Autres langues ajoutées progressivement</span>
         </div>
         <div className="duo-lang-tabs" role="tablist" aria-label="Langues disponibles">
           {CORE_LANGUAGES.map((l) => {
@@ -133,7 +136,7 @@ export default function LangueHub({
                 <span className="duo-flag" aria-hidden="true">{l.flag}</span>
                 <span className="duo-lang-tab-meta">
                   <strong>{l.name}</strong>
-                  <small className="tabular-nums">{done}/{l.lessons.length} leçons</small>
+                  <small className="tabular-nums">{done}/{l.lessons.length} unités</small>
                 </span>
               </button>
             );
@@ -141,12 +144,48 @@ export default function LangueHub({
         </div>
       </section>
 
-      {/* Selected language overview + progressive vertical path */}
+      {/* Daily 12 varied lessons */}
+      <section className="card duo-daily-card">
+        <div className="duo-path-head">
+          <div>
+            <p className="eyebrow">{lang.flag} Renouvelé chaque jour</p>
+            <h2>Programme du jour · {DAILY_LESSON_COUNT} leçons</h2>
+            <p className="muted small">
+              Des thèmes différents chaque jour pour ne jamais répéter les mêmes exercices.
+            </p>
+          </div>
+          <button type="button" className="button button-primary" onClick={() => startLesson(nextDaily.id)}>
+            <Sym>play_arrow</Sym> {dailyDoneCount === DAILY_LESSON_COUNT ? "Rejouer une leçon" : `Continuer (${dailyDoneCount + 1}/${DAILY_LESSON_COUNT})`}
+          </button>
+        </div>
+
+        <div className="duo-daily-grid">
+          {dailyLessons.map((lesson, idx) => {
+            const done = state.completedLessonIds.includes(lesson.id);
+            return (
+              <button
+                key={lesson.id}
+                type="button"
+                className={`duo-daily-item ${done ? "is-done" : ""}`}
+                onClick={() => startLesson(lesson.id)}
+              >
+                <span className="duo-daily-num tabular-nums">{done ? "✓" : String(idx + 1).padStart(2, "0")}</span>
+                <span className="duo-daily-copy">
+                  <strong>{lesson.title}</strong>
+                  <small>{done ? "Terminée · Rejouer une variante" : `+${lesson.xp} XP · 5 exercices`}</small>
+                </span>
+                <Sym>chevron_right</Sym>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="card duo-path-card">
         <div className="duo-path-head">
           <div>
             <p className="eyebrow">{lang.flag} {lang.nativeName}</p>
-            <h2>{lang.name}</h2>
+            <h2>Parcours guidé · {lang.name}</h2>
             <p className="muted">{lang.tagline}</p>
           </div>
           <div className="duo-lang-progress">
@@ -197,7 +236,7 @@ export default function LangueHub({
         </div>
 
         <p className="muted small" style={{ marginTop: 12 }}>
-          Langue de référence active : {data.languageLearning.referenceLanguage === "en" ? "Anglais" : "Français"} · Les progrès sont enregistrés automatiquement sur cet appareil.
+          Langue de référence active : {data.languageLearning.referenceLanguage === "en" ? "Anglais" : "Français"} · Progression enregistrée localement.
         </p>
       </section>
     </div>

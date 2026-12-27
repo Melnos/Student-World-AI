@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ensureDirectThread, makeId } from "./accounts";
+import { ensureDirectThread, makeId, prefsOf } from "./accounts";
 import type { Account, ChatAttachment, ChatMessage, Thread } from "./accounts";
 import type { SpaceProps } from "./OrgSpace";
+import { ProfileCard } from "./People";
 import { Avatar, Btn, Empty, Heading, Modal, Sym } from "./ui";
 import { backendRequest } from "./backendApi";
 import { toUserErrorMessage } from "./userErrors";
@@ -24,13 +25,25 @@ export default function ChatPage({ account, shared, update, notify, context, onN
   const [editValue, setEditValue] = useState("");
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({});
   const [viewOnceModal, setViewOnceModal] = useState<{ text: string; attachment?: ChatAttachment; url?: string; authorName: string; at: string; messageId: string; threadId: string } | null>(null);
+  const [profileAccountId, setProfileAccountId] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const mine = shared.threads.filter((t) => t.memberIds.includes(account.id)).sort((a, b) => (b.messages.at(-1)?.at ?? b.createdAt).localeCompare(a.messages.at(-1)?.at ?? a.createdAt));
   const open = mine.find((t) => t.id === openId) ?? null;
-  const others = shared.accounts.filter((a) => a.id !== account.id && a.status === "Actif");
+  const isAdminViewer = account.role === "admin" || account.role === "superadmin";
+  const others = shared.accounts.filter((a) => a.id !== account.id && a.status === "Actif" && (isAdminViewer || prefsOf(a).profileVisible !== false));
+  const directPeer = (t: Thread): Account | undefined => {
+    const otherId = t.memberIds.find((m) => m !== account.id);
+    return otherId ? shared.accounts.find((a) => a.id === otherId) : undefined;
+  };
   const nameOf = (id: string) => shared.accounts.find((a) => a.id === id)?.name ?? "Utilisateur supprimé";
   const titleOf = (t: Thread) => (t.kind === "group" ? t.name : nameOf(t.memberIds.find((m) => m !== account.id) ?? ""));
-  const found = search.trim() ? others.filter((a) => `${a.name} ${a.email}`.toLowerCase().includes(search.toLowerCase())).slice(0, 6) : [];
+  const found = search.trim()
+    ? others.filter((a) => {
+        const allowEmail = isAdminViewer || prefsOf(a).showEmail || a.role === "organization";
+        return `${a.name} ${allowEmail ? a.email : ""} ${a.id}`.toLowerCase().includes(search.toLowerCase());
+      }).slice(0, 6)
+    : [];
+  const inspectedPerson = profileAccountId ? shared.accounts.find((a) => a.id === profileAccountId) : undefined;
 
   useEffect(() => { if (context) setOpenId(context); }, [context]);
   useEffect(() => { setSelectedFile(null); setViewOnce(false); setSelectedMessages(new Set()); setEditingId(null); setEditValue(""); }, [openId]);
@@ -228,16 +241,21 @@ export default function ChatPage({ account, shared, update, notify, context, onN
         <div className="chat-list">
           {mine.length ? mine.map((t) => {
             const last = t.messages.at(-1); const unread = t.messages.some((m) => m.authorId !== account.id && m.at > (t.reads[account.id] ?? ""));
+            const peer = t.kind === "direct" ? directPeer(t) : undefined;
             return <button type="button" key={t.id} className={`chat-item ${t.id === openId ? "on" : ""}`} onClick={() => setOpenId(t.id)}>
-              <span className="chat-avatar-tile">{t.kind === "group" ? <Sym>groups</Sym> : titleOf(t).slice(0, 1).toUpperCase()}</span>
+              {t.kind === "group" ? (
+                <span className="chat-avatar-tile"><Sym>groups</Sym></span>
+              ) : (
+                <Avatar name={peer?.name ?? titleOf(t)} photo={peer?.photo} size={38} />
+              )}
               <span className="chat-item-text"><strong>{titleOf(t)}</strong><small>{last ? (last.viewOnce || last.attachment?.viewOnce ? <><span className="vo-badge">1</span> {last.attachment ? "Fichier à vue unique" : "Message à vue unique"}</> : last.text || (last.attachment ? <><Sym>attach_file</Sym> {last.attachment.name}</> : "")) : "Nouvelle conversation"}</small></span>{unread && <i className="dot" aria-label="Non lu" />}</button>;
           }) : <p className="muted small" style={{ padding: "8px 12px" }}>Aucune conversation ouverte.</p>}
-          {others.length > 0 && !search.trim() && (
+          {mine.length === 0 && others.length > 0 && !search.trim() && (
             <div className="chat-quick-contacts">
               <small className="chat-quick-title">Démarrer un échange</small>
               {others.slice(0, 5).map((person) => (
                 <button type="button" key={person.id} className="chat-item" onClick={() => startWith(person.id)}>
-                  <Avatar name={person.name} photo={person.photo} size={32} />
+                  <Avatar name={person.name} photo={person.photo} size={34} />
                   <span className="chat-item-text"><strong>{person.name}</strong><small>{roleLabel(person)}</small></span>
                 </button>
               ))}
@@ -247,7 +265,31 @@ export default function ChatPage({ account, shared, update, notify, context, onN
       </aside>
       <section className="chat-pane">
         {open ? (<>
-          <header className="chat-head"><button type="button" className="icon-button chat-back" aria-label="Retour" onClick={() => setOpenId("")}><Sym>arrow_back</Sym></button><div><strong>{titleOf(open)}</strong><small>{open.kind === "group" ? `${open.memberIds.length} membres` : roleLabel(shared.accounts.find((a) => a.id === open.memberIds.find((m) => m !== account.id)) ?? account)}</small></div></header>
+          <header className="chat-head">
+            <button type="button" className="icon-button chat-back" aria-label="Retour" onClick={() => setOpenId("")}><Sym>arrow_back</Sym></button>
+            {open.kind === "group" ? (
+              <span className="chat-avatar-tile"><Sym>groups</Sym></span>
+            ) : (
+              <Avatar name={directPeer(open)?.name ?? titleOf(open)} photo={directPeer(open)?.photo} size={38} />
+            )}
+            <div className="chat-head-copy">
+              <strong>{titleOf(open)}</strong>
+              <small>
+                {open.kind === "group"
+                  ? `${open.memberIds.length} membres`
+                  : `${roleLabel(directPeer(open) ?? account)} · #${(directPeer(open)?.id ?? "").slice(0, 8)}`}
+              </small>
+            </div>
+            {open.kind === "direct" && directPeer(open) && (
+              <button
+                type="button"
+                className="button button-quiet chat-head-profile-btn"
+                onClick={() => setProfileAccountId(directPeer(open)!.id)}
+              >
+                <Sym>person</Sym> Profil
+              </button>
+            )}
+          </header>
           <div className="chat-messages">{open.messages.length ? open.messages.map((m) => {
             const attachment = m.attachment;
             const url = attachmentUrls[m.id];
@@ -355,7 +397,17 @@ export default function ChatPage({ account, shared, update, notify, context, onN
       <form className="form-stack" onSubmit={createGroup}>
         <div className="field"><label>Nom du groupe</label><input name="name" required maxLength={80} placeholder="Ex. Révisions de réseaux" /></div>
         <div className="field"><label>Ajouter des membres</label><input type="search" value={groupSearch} onChange={(e) => setGroupSearch(e.target.value)} placeholder="Rechercher une personne" /></div>
-        <div className="audience-list">{others.filter((a) => `${a.name} ${a.email}`.toLowerCase().includes(groupSearch.toLowerCase())).slice(0, 30).map((a) => <label key={a.id}><input type="checkbox" checked={members.includes(a.id)} onChange={(e) => setMembers(e.target.checked ? [...members, a.id] : members.filter((x) => x !== a.id))} />{a.name} <small>{roleLabel(a)}</small></label>)}</div>
+        <div className="audience-list">{others.filter((a) => `${a.name} ${isAdminViewer || prefsOf(a).showEmail ? a.email : ""}`.toLowerCase().includes(groupSearch.toLowerCase())).slice(0, 30).map((a) => <label key={a.id}><input type="checkbox" checked={members.includes(a.id)} onChange={(e) => setMembers(e.target.checked ? [...members, a.id] : members.filter((x) => x !== a.id))} />{a.name} <small>{roleLabel(a)}</small></label>)}</div>
         <div><Btn type="submit">Créer le groupe</Btn></div></form></Modal>}
+    {inspectedPerson && (
+      <ProfileCard
+        person={inspectedPerson}
+        shared={shared}
+        me={account}
+        update={update}
+        onNavigate={onNavigate}
+        onClose={() => setProfileAccountId("")}
+      />
+    )}
   </>);
 }

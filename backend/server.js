@@ -41,7 +41,7 @@ app.use(cors({
     return callback(null, false);
   },
 }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "6mb" }));
 
 const aiBuckets = new Map();
 function rateLimitAi(req, res, next) {
@@ -329,15 +329,23 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, rateLimitAi, as
   return res.status(502).json({ error: "Tous les fournisseurs IA ont échoué. Réessaie plus tard." });
 });
 
+const ALLOWED_STUDY_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
 app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimitAi, async (req, res) => {
   const mode = req.body?.mode === "schedule" ? "schedule" : req.body?.mode === "course" ? "course" : null;
   const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 180) : "";
   const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 140) : "";
   const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
   const lang = req.body?.language === "en" ? "en" : "fr";
+  const imageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
+  const imageMimeType = typeof req.body?.imageMimeType === "string" ? req.body.imageMimeType.trim().toLowerCase() : "";
+  const hasImage = Boolean(imageBase64 && ALLOWED_STUDY_IMAGE_MIMES.has(imageMimeType) && imageBase64.length <= 5_500_000);
 
-  if (!mode || !content || content.length < 10 || content.length > 24000) {
-    return res.status(400).json({ error: "Fournis un contenu de cours ou de programme valide (10 à 24 000 caractères)." });
+  if (!mode || (!hasImage && (!content || content.length < 10 || content.length > 24000))) {
+    return res.status(400).json({ error: "Fournis un contenu ou une photo de cours/programme valide." });
+  }
+  if (imageBase64 && !hasImage) {
+    return res.status(400).json({ error: "Image invalide ou trop lourde (JPG, PNG ou WebP, 4 Mo max)." });
   }
   if (aiProviders.providers.length === 0) {
     return res.status(503).json({ error: "Aucun fournisseur IA disponible." });
@@ -347,16 +355,22 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
     ? [
         `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
         `Matière : ${subject || "Générale"}. Titre : ${title || "Cours"}.`,
+        hasImage
+          ? "Une photo de notes de cours, tableau, schéma ou polycopié est jointe : lis attentivement tout le texte, les formules, tableaux et schémas visibles pour générer le kit complet."
+          : "",
         `Schéma attendu : {"summary":"string","keyTakeaways":["string"],"tables":[{"title":"string","headers":["string"],"rows":[["string"]]}],"graph":{"title":"string","nodes":[{"id":"c1","label":"string","summary":"string","formula":"string","group":"string"}],"edges":[{"from":"c1","to":"c2","relation":"string"}]},"interactiveLab":{"title":"string","subtitle":"string","stages":[{"title":"string","description":"string","equationOrRule":"string"}],"parameter":{"name":"string","unit":"string","min":0,"max":100,"step":5,"defaultValue":50,"effect":"string"}},"flashcards":[{"id":"f1","front":"string","back":"string"}],"quiz":[{"id":"q1","question":"string","options":["A","B","C","D"],"correctIndex":0,"explanation":"string"}]}.`,
         "Produis 5 keyTakeaways, 1-2 tableaux, 5-7 nœuds graph reliés, 3-4 étapes de simulateur, 5 flashcards et 5 questions QCM à 4 options.",
-        `Cours :\n${content.slice(0, 13000)}`
-      ].join("\n")
+        content ? `Notes / Cours :\n${content.slice(0, 13000)}` : ""
+      ].filter(Boolean).join("\n")
     : [
         `Réponds STRICTEMENT en JSON valide sans texte ni bloc markdown autour. Langue : ${lang === "en" ? "English" : "français"}.`,
         `Semaine / Titre : ${title || "Programme de la semaine"}.`,
+        hasImage
+          ? "Une photo d'emploi du temps ou de programme de semaine est jointe : extrais chaque créneau, matière, jour/heure, devoir, contrôle ou examen visible."
+          : "",
         `Schéma attendu : {"items":[{"subject":"string","topic":"string","dayOrDate":"string","kind":"Cours|Contrôle|Examen|TD / TP|Révision","notes":"string"}],"advice":"string"}.`,
-        `Programme :\n${content.slice(0, 12000)}`
-      ].join("\n");
+        content ? `Programme / précisions :\n${content.slice(0, 12000)}` : ""
+      ].filter(Boolean).join("\n");
 
   let attempts = 0;
   while (attempts < aiProviders.providers.length) {
@@ -370,9 +384,15 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
     try {
       let rawText = "";
       if (provider.kind === "gemini" && provider.client) {
+        const input = hasImage
+          ? [
+              { type: "text", text: prompt },
+              { type: "image", data: imageBase64, mime_type: imageMimeType }
+            ]
+          : prompt;
         const interaction = await provider.client.interactions.create({
           model,
-          input: prompt,
+          input,
           system_instruction: "Tu es l'assistant académique officiel de Student World AI. Réponds uniquement avec du JSON valide.",
           store: false,
           response_format: { type: "text", mime_type: "application/json" }
@@ -380,10 +400,16 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
         rawText = interaction.output_text || "";
       } else {
         const base = new URL(provider.baseUrl);
+        const userContent = hasImage
+          ? [
+              { type: "text", text: prompt },
+              { type: "image_url", image_url: { url: `data:${imageMimeType};base64,${imageBase64}` } }
+            ]
+          : prompt;
         const response = await fetch(`${base.toString().replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
-          body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }] }),
+          body: JSON.stringify({ model, messages: [{ role: "user", content: userContent }] }),
           signal: AbortSignal.timeout(35000)
         });
         if (!response.ok) {

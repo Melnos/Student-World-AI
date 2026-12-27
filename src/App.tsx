@@ -64,6 +64,8 @@ import { ThemeProvider } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
 import { toUserErrorMessage } from "./userErrors";
+import { NOTIF_READ_KEY, buildAccountNotifications, playNotificationSound } from "./notificationEngine";
+import type { NotificationItem } from "./notificationEngine";
 
 type UpdateData = (update: (current: AppData) => AppData) => void;
 
@@ -473,7 +475,6 @@ function Sidebar({
   badges,
   onNavigate,
   onLeave,
-  prefs,
 }: {
   page: PageId;
   profile: { name: string; field: string };
@@ -484,38 +485,6 @@ function Sidebar({
   prefs?: Prefs;
 }) {
   const { language } = useLanguage();
-  const frequencies = getNavFrequencies();
-  const navOrder = (prefs?.navOrder ?? "frequent") as "frequent" | "custom";
-  const allItems = navigation.flatMap((group) =>
-    group.items.map((item) => ({ ...item, groupTitle: group.title }))
-  );
-  const pinnedIds = prefs?.mobileNav ?? [];
-
-  let sortedItems: typeof allItems;
-  if (pinnedIds.length > 0 && navOrder === "frequent") {
-    const pinned = pinnedIds
-      .map((id) => allItems.find((item) => item.id === id))
-      .filter((item): item is (typeof allItems)[number] => Boolean(item));
-    const rest = allItems.filter((item) => !pinnedIds.includes(item.id));
-    sortedItems = [...pinned, ...rest];
-  } else if (navOrder === "custom") {
-    sortedItems = allItems;
-  } else {
-    sortedItems = [...allItems].sort((a, b) => {
-      const freqA = frequencies[a.id] ?? 0;
-      const freqB = frequencies[b.id] ?? 0;
-      if (freqB !== freqA) return freqB - freqA;
-      return 0;
-    });
-  }
-  
-  // Show only top 5 by default, rest are accessible via "Plus"
-  const visibleCount = 5;
-  const visibleItems = sortedItems.slice(0, visibleCount);
-  const hiddenItems = sortedItems.slice(visibleCount);
-  const hasActiveHidden = hiddenItems.some((item) => item.id === page);
-  const [expanded, setExpanded] = useState(false);
-  const isOpen = expanded || hasActiveHidden;
   return (
     <aside className="sidebar">
       <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
@@ -524,66 +493,26 @@ function Sidebar({
       </a>
       <div className="sidebar-caption">{t("studentSpace", language)}</div>
       <nav className="main-nav" aria-label={t("primaryNavigation", language)}>
-        <div className="nav-header">
-          <p className="nav-group-title">{t("mostVisited", language)}</p>
-          <button
-            type="button"
-            className={`nav-toggle ${isOpen ? "expanded" : ""}`}
-            onClick={() => setExpanded((v) => !v)}
-            aria-expanded={isOpen}
-            aria-label={isOpen ? "Réduire la navigation" : "Afficher les autres sections"}
-          >
-            <Sym>{isOpen ? "expand_less" : "expand_more"}</Sym>
-            <span>{isOpen ? (language === "fr" ? "Moins" : "Less") : (language === "fr" ? "Plus" : "More")}</span>
-          </button>
-        </div>
-        <div className="nav-group-list">
-          {visibleItems.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-link ${page === item.id ? "is-active" : ""}`}
-              type="button"
-              aria-current={page === item.id ? "page" : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              <Icon>{item.icon}</Icon>
-              <span>{t(item.label, language)}</span>
-              {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
-            </button>
-          ))}
-          {hiddenItems.length > 0 && (
-            <>
-              <div className={`nav-group-list-more ${isOpen ? "is-open" : ""}`}>
-                {hiddenItems.map((item) => (
-                  <button
-                    key={item.id}
-                    className={`nav-link ${page === item.id ? "is-active" : ""}`}
-                    type="button"
-                    aria-current={page === item.id ? "page" : undefined}
-                    onClick={() => onNavigate(item.id)}
-                  >
-                    <Icon>{item.icon}</Icon>
-                    <span>{t(item.label, language)}</span>
-                    {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="nav-more-pill"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={isOpen}
-              >
-                <Sym>{isOpen ? "expand_less" : "expand_more"}</Sym>
-                <span>
-                  {isOpen
-                    ? (language === "fr" ? "Masquer" : "Hide")
-                    : `${language === "fr" ? "Plus" : "More"} (+${hiddenItems.length})`}
-                </span>
-              </button>
-            </>
-          )}
-        </div>
+        {navigation.map((group) => (
+          <div className="nav-group" key={group.title}>
+            <p className="nav-group-title">{t(group.title, language)}</p>
+            <div className="nav-group-list">
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  className={`nav-link ${page === item.id ? "is-active" : ""}`}
+                  type="button"
+                  aria-current={page === item.id ? "page" : undefined}
+                  onClick={() => onNavigate(item.id)}
+                >
+                  <Icon>{item.icon}</Icon>
+                  <span>{t(item.label, language)}</span>
+                  {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
       </nav>
       <div className="sidebar-spacer" />
       <div className="sidebar-profile">
@@ -1214,7 +1143,11 @@ function App() {
   const [authCtx, setAuthCtx] = useState<AuthCtx>({ email: "" });
   const [storageMessage, setStorageMessage] = useState("");
   const [notice, setNotice] = useState("");
+  const [liveAlert, setLiveAlert] = useState<NotificationItem | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const liveAlertTimerRef = useRef<number | null>(null);
+  const seenNotifsInitRef = useRef<string>("");
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const startedRef = useRef(false);
   useEffect(() => {
     let active = true;
@@ -1384,6 +1317,70 @@ function App() {
     noticeTimerRef.current = window.setTimeout(() => { setNotice(""); noticeTimerRef.current = null; }, 3200);
   }
 
+  function triggerLiveNotification(item: NotificationItem) {
+    setLiveAlert(item);
+    playNotificationSound();
+    if (liveAlertTimerRef.current !== null) window.clearTimeout(liveAlertTimerRef.current);
+    liveAlertTimerRef.current = window.setTimeout(() => {
+      setLiveAlert(null);
+      liveAlertTimerRef.current = null;
+    }, 6500);
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      try {
+        const osNotif = new Notification(item.title, {
+          body: item.text || "Student World AI",
+          tag: item.id,
+        });
+        osNotif.onclick = () => {
+          window.focus();
+          navigate(item.page, item.context);
+          osNotif.close();
+        };
+      } catch {
+        // Ignore restricted iframe notification error
+      }
+    }
+  }
+
+  const allLiveNotifs = account && sharedLoaded ? buildAccountNotifications(account, shared, data, language) : [];
+  const notifReadIds = (() => {
+    if (!account || typeof window === "undefined") return [] as string[];
+    try { return JSON.parse(window.localStorage.getItem(NOTIF_READ_KEY(account.id)) ?? "[]") as string[]; } catch { return []; }
+  })();
+  const unreadNotificationsCount = allLiveNotifs.filter((item) => !notifReadIds.includes(item.id)).length;
+
+  useEffect(() => {
+    if (!account || !sharedLoaded) return;
+    if (seenNotifsInitRef.current !== account.id) {
+      let storedSeen: string[] = [];
+      try {
+        storedSeen = JSON.parse(window.localStorage.getItem(`student-world-ai.seennotif.${account.id}`) ?? "[]") as string[];
+      } catch {
+        storedSeen = [];
+      }
+      const nextSeen = new Set<string>([...storedSeen, ...allLiveNotifs.map((n) => n.id)]);
+      seenNotifIdsRef.current = nextSeen;
+      seenNotifsInitRef.current = account.id;
+      try {
+        window.localStorage.setItem(`student-world-ai.seennotif.${account.id}`, JSON.stringify(Array.from(nextSeen).slice(-120)));
+      } catch { /* ignore */ }
+      return;
+    }
+
+    const fresh = allLiveNotifs.find((item) => {
+      if (seenNotifIdsRef.current.has(item.id)) return false;
+      if (item.page === "messages" && page === "messages" && context && item.context === context) return false;
+      return true;
+    });
+
+    allLiveNotifs.forEach((item) => seenNotifIdsRef.current.add(item.id));
+    try {
+      window.localStorage.setItem(`student-world-ai.seennotif.${account.id}`, JSON.stringify(Array.from(seenNotifIdsRef.current).slice(-120)));
+    } catch { /* ignore */ }
+
+    if (fresh) triggerLiveNotification(fresh);
+  }, [account?.id, sharedLoaded, shared.threads, shared.posts, shared.verified, data.studySchedule, data.applications, page, context]);
+
   function logoutNow() {
     if (account) setShared((current) => addLog({ ...current, session: null }, account.email, "Déconnexion"));
     void logoutFirebase().catch((error: unknown) => {
@@ -1472,6 +1469,16 @@ function App() {
               {page === "admin-administrateurs" && <SuperAdmins {...sp} />}
               {page === "admin-outils" && <SuperTools {...sp} />}
             </RoleShell>
+            {liveAlert && (
+              <div className="notif-live-toast" role="status" aria-live="polite">
+                <span className="notif-live-icon"><Sym>{liveAlert.icon}</Sym></span>
+                <button type="button" className="notif-live-body" onClick={() => { const t = liveAlert; setLiveAlert(null); navigate(t.page, t.context); }}>
+                  <strong>{liveAlert.title}</strong>
+                  <small>{liveAlert.text}</small>
+                </button>
+                <button type="button" className="notif-live-close" aria-label={language === "fr" ? "Fermer" : "Dismiss"} onClick={() => setLiveAlert(null)}>×</button>
+              </div>
+            )}
             {notice && <div className="toast" role="status">{notice}</div>}
           </Suspense>
         </ThemeProvider>
@@ -1489,21 +1496,23 @@ function App() {
     <ErrorBoundary scope="root">
       <ThemeProvider>
         <div className={`app-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
-            <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id) }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
+            <Sidebar page={page} profile={{ name: account.name, field: profile.field }} photo={account.photo} badges={{ messages: unreadCount(shared, account.id), notifications: unreadNotificationsCount }} prefs={prefs} onNavigate={navigate} onLeave={logoutNow} />
             <div className="app-main">
               <header className="app-topbar">
-                <div className="mobile-brand"><span className="brand-mark"><SiteLogo /></span><strong>Student World AI</strong></div>
+                <div className="mobile-brand"><span className="brand-mark"><SiteLogo size={28} /></span><strong>Student World AI</strong></div>
                 <span className="topbar-context">{copyTitle}</span>
                 <Suspense fallback={null}>
                   <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
                 </Suspense>
-                <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
-                  <span>{account.name}</span>
-                  <Avatar name={account.name} photo={account.photo} size={32} />
-                </button>
-                <button type="button" className="icon-button topbar-logout" onClick={logoutNow} aria-label="Se déconnecter" title="Se déconnecter">
-                  <Icon>logout</Icon>
-                </button>
+                <div className="topbar-actions">
+                  <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
+                    <span>{account.name}</span>
+                    <Avatar name={account.name} photo={account.photo} size={32} />
+                  </button>
+                  <button type="button" className="icon-button topbar-logout" onClick={logoutNow} aria-label="Se déconnecter" title="Se déconnecter">
+                    <Icon>logout</Icon>
+                  </button>
+                </div>
               </header>
               <main className="page-content" key={`${page}-${context}`}>
                 {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
@@ -1525,7 +1534,22 @@ function App() {
 
                     {page === "messages" && <ChatPage {...sp} context={context} />}
                     {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
-                    {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
+                    {page === "notifications" && (
+                      <StudentNotifications
+                        account={account}
+                        shared={shared}
+                        data={data}
+                        onNavigate={navigate}
+                        onTestAlert={() => triggerLiveNotification({
+                          id: `test-${Date.now()}`,
+                          at: new Date().toISOString(),
+                          icon: "notifications_active",
+                          title: language === "fr" ? "Notification en direct activée" : "Live notification active",
+                          text: language === "fr" ? "Messages, révisions et offres apparaissent ici instantanément." : "Messages, study reminders and offers alert here instantly.",
+                          page: "notifications",
+                        })}
+                      />
+                    )}
                     {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
                   </Suspense>
                 </ErrorBoundary>
@@ -1548,6 +1572,16 @@ function App() {
               <Suspense fallback={null}>
                 <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
               </Suspense>
+            )}
+            {liveAlert && (
+              <div className="notif-live-toast" role="status" aria-live="polite">
+                <span className="notif-live-icon"><Sym>{liveAlert.icon}</Sym></span>
+                <button type="button" className="notif-live-body" onClick={() => { const t = liveAlert; setLiveAlert(null); navigate(t.page, t.context); }}>
+                  <strong>{liveAlert.title}</strong>
+                  <small>{liveAlert.text}</small>
+                </button>
+                <button type="button" className="notif-live-close" aria-label={language === "fr" ? "Fermer" : "Dismiss"} onClick={() => setLiveAlert(null)}>×</button>
+              </div>
             )}
             {notice && <div className="toast" role="status">{notice}</div>}
         </div>

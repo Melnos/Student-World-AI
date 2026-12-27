@@ -35,6 +35,8 @@ async function callStudyPackEndpoint<T>(payload: {
   subject: string;
   content: string;
   language: "fr" | "en";
+  imageBase64?: string;
+  imageMimeType?: string;
 }): Promise<T> {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, "");
   if (baseUrl && firebaseAuth?.currentUser) {
@@ -55,9 +57,17 @@ async function callStudyPackEndpoint<T>(payload: {
     if (response.ok) {
       const json = (await response.json()) as { result?: T };
       if (json?.result) return json.result;
+    } else if (payload.imageBase64) {
+      const errBody = await response.json().catch(() => ({} as { error?: string }));
+      throw new Error(errBody.error || "Impossible d'analyser cette photo pour le moment.");
     }
-  } catch {
-    // Fallback to /api/ai/chat below
+  } catch (err) {
+    if (payload.imageBase64 && err instanceof Error && err.message.includes("photo")) throw err;
+    // Fallback to /api/ai/chat below for text inputs
+  }
+
+  if (payload.imageBase64 && (!payload.content || payload.content.trim().length < 10)) {
+    throw new Error("L'analyse photo nécessite une connexion active avec le serveur. Réessaie dans un instant ou ajoute une description courte.");
   }
 
   // Fallback via /api/ai/chat (compatible with any active backend deployment)
@@ -217,6 +227,8 @@ export async function generateCourseKit(input: {
   subject: string;
   content: string;
   language: "fr" | "en";
+  imageBase64?: string;
+  imageMimeType?: string;
 }): Promise<StudyCourseKit> {
   const raw = await callStudyPackEndpoint<unknown>({
     mode: "course",
@@ -224,6 +236,7 @@ export async function generateCourseKit(input: {
     subject: input.subject,
     content: input.content,
     language: input.language,
+    ...(input.imageBase64 ? { imageBase64: input.imageBase64, imageMimeType: input.imageMimeType } : {}),
   });
   return sanitizeCourseKit(raw, input.title, input.subject);
 }
@@ -234,6 +247,8 @@ export async function analyzeWeeklySchedule(input: {
   title: string;
   content: string;
   language: "fr" | "en";
+  imageBase64?: string;
+  imageMimeType?: string;
 }): Promise<ScheduleAnalysisResult> {
   const raw = await callStudyPackEndpoint<Record<string, unknown>>({
     mode: "schedule",
@@ -241,6 +256,7 @@ export async function analyzeWeeklySchedule(input: {
     subject: "Programme",
     content: input.content,
     language: input.language,
+    ...(input.imageBase64 ? { imageBase64: input.imageBase64, imageMimeType: input.imageMimeType } : {}),
   });
   const rawItems = Array.isArray(raw?.items) ? raw.items : [];
   const items = rawItems
@@ -259,6 +275,51 @@ export async function analyzeWeeklySchedule(input: {
     .slice(0, 20);
   const advice = typeof raw?.advice === "string" ? raw.advice.trim() : "";
   return { items, advice };
+}
+
+export async function compressStudyImage(file: File): Promise<{
+  name: string;
+  previewUrl: string;
+  base64: string;
+  mimeType: string;
+}> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Sélectionne une image (JPG, PNG ou WebP).");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Impossible de lire cette photo."));
+      el.src = objectUrl;
+    });
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 800) * scale));
+    const height = Math.max(1, Math.round((img.height || 600) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Impossible de préparer la photo.");
+    ctx.drawImage(img, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    const base64 = dataUrl.split(",")[1] || "";
+
+    // Compact thumbnail preview for local storage
+    const thumbScale = Math.min(1, 360 / Math.max(width, height));
+    const thumbCanvas = document.createElement("canvas");
+    thumbCanvas.width = Math.max(1, Math.round(width * thumbScale));
+    thumbCanvas.height = Math.max(1, Math.round(height * thumbScale));
+    const thumbCtx = thumbCanvas.getContext("2d");
+    if (thumbCtx) thumbCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+    const previewUrl = thumbCtx ? thumbCanvas.toDataURL("image/jpeg", 0.72) : dataUrl;
+
+    return { name: file.name, previewUrl, base64, mimeType: "image/jpeg" };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export async function extractStudyFile(file: File): Promise<{ name: string; content: string }> {

@@ -7,9 +7,11 @@ import {
   consumeHeart,
   findLang,
   findLessonById,
+  getDailyLessons,
   loadLangState,
   normalizeAnswer,
   saveLangState,
+  todayKey,
   type Exercise,
   type LangState,
 } from "./languageCurriculum";
@@ -42,7 +44,11 @@ export default function LearningPage({
   }, [lessonId, langState.activeLessonId, langState.selectedLang, data.languageLearning.targetLanguage]);
 
   const { lang, lesson, index: lessonIndex } = resolved;
-  const exercises = useMemo(() => buildExercises(lang, lesson), [lang, lesson]);
+  const [variantSeed, setVariantSeed] = useState(0);
+  const exercises = useMemo(
+    () => buildExercises(lang, lesson, langState.completedLessonIds.length + variantSeed),
+    [lang, lesson, langState.completedLessonIds.length, variantSeed],
+  );
 
   const [step, setStep] = useState<"intro" | "play" | "done">("intro");
   const [exIndex, setExIndex] = useState(0);
@@ -197,7 +203,9 @@ export default function LearningPage({
   const progressPct =
     step === "intro" ? 6 : step === "done" ? 100 : Math.round(((exIndex + (status !== "idle" ? 1 : 0)) / Math.max(1, exercises.length)) * 100);
 
-  const nextLesson = lang.lessons[lessonIndex + 1];
+  const nextLesson = lesson.isDaily
+    ? getDailyLessons(lang.code, todayKey())[lessonIndex + 1]
+    : lang.lessons[lessonIndex + 1];
 
   return (
     <div className="duo-lesson">
@@ -441,6 +449,9 @@ export default function LearningPage({
                 Leçon suivante : {nextLesson.title}
               </Btn>
             )}
+            <Btn kind="secondary" onClick={() => { setVariantSeed((v) => v + 1); setStep("play"); setExIndex(0); setSelectedChoice(""); setBuiltTokens([]); setTyped(""); setMatchLeft(null); setMatchedKeys([]); setStatus("idle"); setCorrectCount(0); }}>
+              Nouvelle variante
+            </Btn>
             <Btn kind="secondary" onClick={() => navigate("apprentissage-langues")}>
               Retour au parcours
             </Btn>
