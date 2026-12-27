@@ -599,10 +599,6 @@ export default function SettingsHub({
                         </div>
                       );
                     })}
-                    <div className="st-dock-slot is-more">
-                      <Sym>more_horiz</Sym>
-                      <span>… {isFr ? "Défiler" : "Scroll"}</span>
-                    </div>
                   </div>
 
                   <div className="st-chip-grid">

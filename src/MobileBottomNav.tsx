@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { PageId } from "./types";
 import { Sym } from "./ui";
 import { useLanguage } from "./LanguageContext";
@@ -30,7 +30,6 @@ export default function MobileBottomNav({
 }: Props) {
   const { language } = useLanguage();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [canScrollRight, setCanScrollRight] = useState(false);
 
   const dashboardItem = allItems.find((i) => i.id === homePageId) ?? allItems[0] ?? {
     id: homePageId,
@@ -53,18 +52,6 @@ export default function MobileBottomNav({
 
   const orderedItems = [dashboardItem, ...orderedOthers];
 
-  const updateScrollHint = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
-  }, []);
-
-  useEffect(() => {
-    updateScrollHint();
-    window.addEventListener("resize", updateScrollHint);
-    return () => window.removeEventListener("resize", updateScrollHint);
-  }, [orderedItems.length, updateScrollHint]);
-
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -72,26 +59,14 @@ export default function MobileBottomNav({
     if (activeBtn) {
       activeBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
     }
-    const timer = window.setTimeout(updateScrollHint, 260);
-    return () => window.clearTimeout(timer);
-  }, [page, updateScrollHint]);
-
-  function scrollMore() {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollBy({ left: Math.max(160, el.clientWidth * 0.65), behavior: "smooth" });
-  }
+  }, [page]);
 
   return (
     <nav
       className="mbn-bar"
       aria-label={language === "fr" ? "Navigation rapide mobile" : "Mobile quick navigation"}
     >
-      <div
-        ref={scrollRef}
-        className="mbn-scroll"
-        onScroll={updateScrollHint}
-      >
+      <div ref={scrollRef} className="mbn-scroll">
         {orderedItems.map((item) => (
           <button
             key={item.id}
@@ -111,17 +86,6 @@ export default function MobileBottomNav({
           </button>
         ))}
       </div>
-      {canScrollRight && (
-        <button
-          type="button"
-          className="mbn-ellipsis-btn"
-          onClick={scrollMore}
-          aria-label={language === "fr" ? "Faire défiler vers les autres sections" : "Scroll to view more sections"}
-          title={language === "fr" ? "Défiler pour voir la suite" : "Scroll for more"}
-        >
-          <span>…</span>
-        </button>
-      )}
     </nav>
   );
 }
