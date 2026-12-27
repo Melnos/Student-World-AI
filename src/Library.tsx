@@ -41,36 +41,49 @@ export function iconForName(name: string): string {
 
 const MAX_FILE = 30 * 1024 * 1024;
 
-async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<void> {
-  if (!supabase) throw new Error("Le stockage des documents est momentanément indisponible. Réessayez plus tard.");
-  const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
-    documentId,
-    fileName,
-    contentType: file.type || "application/octet-stream",
-    fileSize: file.size,
-  });
-  const { error } = await supabase.storage.from(supabaseBucket).uploadToSignedUrl(
-    signed.path,
-    signed.token,
-    file,
-    { contentType: file.type || "application/octet-stream", upsert: false },
-  );
-  if (error) throw new Error("Impossible d’enregistrer le document pour le moment. Vérifiez votre connexion et réessayez.");
+async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<"cloud" | "local"> {
+  if (supabase) {
+    try {
+      const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
+        documentId,
+        fileName,
+        contentType: file.type || "application/octet-stream",
+        fileSize: file.size,
+      });
+      const { error } = await supabase.storage.from(supabaseBucket).uploadToSignedUrl(
+        signed.path,
+        signed.token,
+        file,
+        { contentType: file.type || "application/octet-stream", upsert: false },
+      );
+      if (!error) return "cloud";
+    } catch {
+      // Fallback to IndexedDB storage below when remote storage is unavailable
+    }
+  }
+  await putBlob(`lib:${documentId}`, file);
+  return "local";
 }
 
 async function fetchLibraryBlob(documentId: string): Promise<Blob | null> {
-  try {
-    const { url } = await backendRequest<{ url: string }>(`/api/library/${encodeURIComponent(documentId)}/download-url`);
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return await res.blob();
-  } catch {
-    return (await getBlob(`savedlib:${documentId}`)) ?? (await getBlob(`lib:${documentId}`)) ?? null;
+  if (supabase) {
+    try {
+      const { url } = await backendRequest<{ url: string }>(`/api/library/${encodeURIComponent(documentId)}/download-url`);
+      const res = await fetch(url);
+      if (res.ok) return await res.blob();
+    } catch {
+      // Fall back to local IndexedDB copy below
+    }
   }
+  return (await getBlob(`savedlib:${documentId}`)) ?? (await getBlob(`lib:${documentId}`)) ?? null;
 }
 
 async function deleteLibraryFile(documentId: string): Promise<void> {
-  await backendRequest<{ ok: true }>(`/api/library/${encodeURIComponent(documentId)}/delete`, {});
+  await removeBlob(`lib:${documentId}`).catch(() => undefined);
+  await removeBlob(`savedlib:${documentId}`).catch(() => undefined);
+  if (supabase) {
+    await backendRequest<{ ok: true }>(`/api/library/${encodeURIComponent(documentId)}/delete`, {}).catch(() => undefined);
+  }
 }
 
 export function LibraryReaderModal({
@@ -211,22 +224,56 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (uploading) return;
-    const form = e.currentTarget; const f = new FormData(form);
-    const file = f.get("file");
-    if (!(file instanceof File) || file.size === 0) { notify(tr("libraryChooseFile")); return; }
-    if (file.size > MAX_FILE) { notify(tr("libraryFileTooLarge")); return; }
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const chosenFiles = f.getAll("file").filter((entry): entry is File => entry instanceof File && entry.size > 0);
+    const folderInput = form.querySelector<HTMLInputElement>('input[name="folder"]');
+    const folderFiles = folderInput?.files ? Array.from(folderInput.files).filter((file) => file.size > 0 && !file.name.startsWith(".")) : [];
+    const files = chosenFiles.length ? chosenFiles : folderFiles;
+    if (!files.length) { notify(tr("libraryChooseFile")); return; }
+    const validFiles = files.filter((file) => file.size <= MAX_FILE);
+    if (!validFiles.length) { notify(tr("libraryFileTooLarge")); return; }
+
     const v = (k: string) => String(f.get(k) ?? "").trim();
-    const item: LibraryItem = {
-      id: makeId(), title: v("title"), categoryId: v("category"), author: v("author") || "Auteur inconnu", depositorId: account.id, depositorName: account.name,
-      depositedAt: new Date().toISOString(), description: v("description"), subject: v("subject"), year: v("year"), language: v("language"), fileName: file.name, fileSize: file.size,
-    };
+    const baseTitle = v("title");
+    const newItems: LibraryItem[] = [];
     setUploading(true);
     try {
-      await uploadLibraryFile(item.id, file, file.name);
-      update((s) => addLog({ ...s, library: [item, ...s.library] }, account.email, `Dépôt bibliothèque : ${item.title}`));
+      for (const file of validFiles) {
+        const cleanName = file.name.replace(/\.[^.]+$/, "");
+        const itemTitle = validFiles.length === 1
+          ? (baseTitle || cleanName)
+          : (baseTitle ? `${baseTitle} — ${cleanName}` : cleanName);
+        const item: LibraryItem = {
+          id: makeId(),
+          title: itemTitle.slice(0, 140),
+          categoryId: v("category"),
+          author: v("author") || "Auteur inconnu",
+          depositorId: account.id,
+          depositorName: account.name,
+          depositedAt: new Date().toISOString(),
+          description: v("description"),
+          subject: v("subject"),
+          year: v("year"),
+          language: v("language"),
+          fileName: file.name,
+          fileSize: file.size,
+        };
+        await uploadLibraryFile(item.id, file, file.name);
+        newItems.push(item);
+      }
+      update((s) => addLog(
+        { ...s, library: [...newItems, ...s.library] },
+        account.email,
+        `Dépôt bibliothèque : ${newItems.length > 1 ? `${newItems.length} documents` : newItems[0]?.title}`,
+      ));
       form.reset();
       setDeposit(false);
-      notify(tr("libraryDocumentDeposited"));
+      notify(
+        newItems.length > 1
+          ? `${newItems.length} documents déposés dans la bibliothèque.`
+          : tr("libraryDocumentDeposited"),
+      );
     } catch (error) {
       notify(error instanceof Error ? error.message : tr("libraryUploadFailed"));
     } finally {
@@ -386,9 +433,12 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
 
     {deposit && <Modal title={tr("libraryDepositDocument")} onClose={() => setDeposit(false)}>
       <form className="form-stack" onSubmit={submit}>
-        <Field label={tr("libraryTitleRequired")}><input name="title" required maxLength={140} /></Field>
+        <Field label={language === "fr" ? "Titre (auto si vide)" : tr("libraryTitleRequired")}><input name="title" maxLength={140} placeholder={language === "fr" ? "Ex. Cours d’algèbre linéaire" : "e.g. Linear Algebra"} /></Field>
         <Field label={tr("libraryCategoryRequired")}><select name="category" required defaultValue={current?.id ?? ""}><option value="" disabled>{tr("authChoose")}</option>{categories.map((c) => <option key={c.id} value={c.id}>{categoryName(c)}</option>)}</select></Field>
-        <Field label={tr("libraryFileRequired")}><input name="file" type="file" required /></Field>
+        <Field label={language === "fr" ? "Document(s) (1 ou plusieurs fichiers) *" : tr("libraryFileRequired")}><input name="file" type="file" multiple /></Field>
+        <Field label={language === "fr" ? "Ou déposer un dossier complet (facultatif)" : "Or upload an entire folder (optional)"}>
+          <input name="folder" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} />
+        </Field>
         <Field label={tr("libraryAuthorOptional")}><input name="author" maxLength={120} /></Field>
         <div className="form-grid">
           <Field label={tr("librarySubjectOptional")}><input name="subject" list="lib-subjects" maxLength={120} /><datalist id="lib-subjects">{FAMILIES.map((field, index) => <option key={field} value={tr(`authFieldOption${index}`)} />)}</datalist></Field>

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PageId } from "./types";
 import { Sym } from "./ui";
 import { useLanguage } from "./LanguageContext";
@@ -30,6 +30,8 @@ export default function MobileBottomNav({
 }: Props) {
   const { language } = useLanguage();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(true);
 
   const dashboardItem = allItems.find((i) => i.id === homePageId) ?? allItems[0] ?? {
     id: homePageId,
@@ -52,6 +54,13 @@ export default function MobileBottomNav({
 
   const orderedItems = [dashboardItem, ...orderedOthers];
 
+  const syncScrollCues = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 8);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+  }, []);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -59,14 +68,39 @@ export default function MobileBottomNav({
     if (activeBtn) {
       activeBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
     }
-  }, [page]);
+    const timer = window.setTimeout(syncScrollCues, 180);
+    return () => window.clearTimeout(timer);
+  }, [page, syncScrollCues]);
+
+  useEffect(() => {
+    syncScrollCues();
+    window.addEventListener("resize", syncScrollCues);
+    return () => window.removeEventListener("resize", syncScrollCues);
+  }, [orderedItems.length, syncScrollCues]);
+
+  function nudge(direction: -1 | 1) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = Math.max(160, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: direction * step, behavior: "smooth" });
+  }
 
   return (
     <nav
       className="mbn-bar"
       aria-label={language === "fr" ? "Navigation rapide mobile" : "Mobile quick navigation"}
     >
-      <div ref={scrollRef} className="mbn-scroll">
+      {canLeft && (
+        <button
+          type="button"
+          className="mbn-arrow is-left"
+          aria-label={language === "fr" ? "Pages précédentes" : "Previous pages"}
+          onClick={() => nudge(-1)}
+        >
+          <Sym>chevron_left</Sym>
+        </button>
+      )}
+      <div ref={scrollRef} className="mbn-scroll" onScroll={syncScrollCues}>
         {orderedItems.map((item) => (
           <button
             key={item.id}
@@ -86,6 +120,16 @@ export default function MobileBottomNav({
           </button>
         ))}
       </div>
+      {canRight && (
+        <button
+          type="button"
+          className="mbn-arrow is-right"
+          aria-label={language === "fr" ? "Voir les autres pages" : "More pages"}
+          onClick={() => nudge(1)}
+        >
+          <Sym>chevron_right</Sym>
+        </button>
+      )}
     </nav>
   );
 }

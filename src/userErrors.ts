@@ -106,8 +106,8 @@ export function toUserErrorMessage(
 
   if (/auth\/operation-not-allowed|auth\/billing-not-enabled|auth\/quota-exceeded/i.test(raw)) {
     return isFr
-      ? "La vérification par SMS n’est pas encore activée pour ce projet (active le fournisseur Téléphone dans la console d’authentification)."
-      : "SMS verification is not enabled yet for this project.";
+      ? "La vérification par SMS est temporairement indisponible sur cette plateforme. Réessayez plus tard."
+      : "SMS verification is temporarily unavailable on this platform. Please try again later.";
   }
 
   if (/auth\/captcha-check-failed|auth\/unauthorized-domain/i.test(raw)) {

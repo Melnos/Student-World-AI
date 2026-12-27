@@ -6,9 +6,8 @@ import { sizeLabel } from "./blobs";
 import { BUILTIN_CATEGORIES } from "./Library";
 import {
   analyzeWeeklySchedule,
-  compressStudyImage,
   extractLibraryDocumentText,
-  extractStudyFile,
+  extractStudyFiles,
   generateCourseKit,
 } from "./studyService";
 import type {
@@ -521,8 +520,10 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
 
   const scheduleFileRef = useRef<HTMLInputElement>(null);
   const scheduleCameraRef = useRef<HTMLInputElement>(null);
+  const scheduleFolderRef = useRef<HTMLInputElement>(null);
   const courseFileRef = useRef<HTMLInputElement>(null);
   const courseCameraRef = useRef<HTMLInputElement>(null);
+  const courseFolderRef = useRef<HTMLInputElement>(null);
 
   const schedule = data.studySchedule ?? [];
   const courses = data.studyCourses ?? [];
@@ -553,23 +554,24 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   }, [context]);
 
   async function handleScheduleFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
     setBusySchedule(true);
     try {
-      if (file.type.startsWith("image/")) {
-        const photo = await compressStudyImage(file);
-        setSchedulePhoto(photo);
-        setScheduleTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-        notify(isFr ? "Photo d’emploi du temps prête ! Clique sur Analyser." : "Schedule photo ready!");
-      } else {
-        const extracted = await extractStudyFile(file);
-        setSchedulePhoto(null);
-        setScheduleTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-        setScheduleInput(extracted.content);
-        notify(isFr ? `Programme « ${extracted.name} » chargé.` : `Schedule “${extracted.name}” loaded.`);
+      const result = await extractStudyFiles(files);
+      setSchedulePhoto(result.photo);
+      setScheduleTitle((prev) => prev || result.label);
+      if (result.text) {
+        setScheduleInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${result.text}` : result.text));
       }
+      notify(
+        result.photo && !result.text
+          ? (isFr ? "Photo d’emploi du temps prête ! Clique sur Analyser." : "Schedule photo ready!")
+          : (isFr
+              ? `${result.fileCount} document(s) chargé(s) (${result.label}). Clique sur Analyser.`
+              : `Loaded ${result.fileCount} file(s).`),
+      );
     } catch (err) {
       notify(toUserErrorMessage(err, language, "upload"));
     } finally {
@@ -693,29 +695,27 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
   }
 
   async function handleCourseFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
     setBusyCourse(true);
     try {
-      if (file.type.startsWith("image/")) {
-        const photo = await compressStudyImage(file);
-        setCoursePhoto(photo);
-        setCourseTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-        setCourseSourceName(file.name);
-        setCourseSourceKind("photo");
-        setCourseLibId(undefined);
-        notify(isFr ? "Photo de cours prête ! Lance la génération." : "Course photo ready!");
-      } else {
-        const extracted = await extractStudyFile(file);
-        setCoursePhoto(null);
-        setCourseTitle((prev) => prev || file.name.replace(/\.[^.]+$/, ""));
-        setCourseText(extracted.content);
-        setCourseSourceName(extracted.name);
-        setCourseSourceKind("upload");
-        setCourseLibId(undefined);
-        notify(isFr ? `Fichier « ${extracted.name} » prêt.` : `Loaded “${extracted.name}”.`);
+      const result = await extractStudyFiles(files);
+      setCoursePhoto(result.photo);
+      setCourseTitle((prev) => prev || result.label);
+      if (result.text) {
+        setCourseText((prev) => (prev.trim() ? `${prev.trim()}\n\n${result.text}` : result.text));
       }
+      setCourseSourceName(result.label);
+      setCourseSourceKind(result.photo && !result.text ? "photo" : "upload");
+      setCourseLibId(undefined);
+      notify(
+        result.photo && !result.text
+          ? (isFr ? "Photo de cours prête ! Lance la génération." : "Course photo ready!")
+          : (isFr
+              ? `${result.fileCount} document(s) du dossier « ${result.label} » prêts !`
+              : `Loaded ${result.fileCount} file(s)!`),
+      );
     } catch (err) {
       notify(toUserErrorMessage(err, language, "upload"));
     } finally {
@@ -1330,10 +1330,14 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
                 <Sym>photo_camera</Sym> {isFr ? "Photo / Galerie" : "Photo / Gallery"}
               </button>
               <button type="button" className="button button-secondary" onClick={() => scheduleFileRef.current?.click()} disabled={busySchedule}>
-                <Sym>upload_file</Sym> {isFr ? "PDF / DOCX / TXT" : "PDF / DOCX / TXT"}
+                <Sym>upload_file</Sym> {isFr ? "Fichier(s)" : "File(s)"}
               </button>
-              <input ref={scheduleCameraRef} className="cache" type="file" accept="image/*" capture="environment" onChange={(e) => { void handleScheduleFile(e); }} />
-              <input ref={scheduleFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" onChange={(e) => { void handleScheduleFile(e); }} />
+              <button type="button" className="button button-secondary" onClick={() => scheduleFolderRef.current?.click()} disabled={busySchedule}>
+                <Sym>folder_open</Sym> {isFr ? "Dossier" : "Folder"}
+              </button>
+              <input ref={scheduleCameraRef} className="cache" type="file" accept="image/*" capture="environment" multiple onChange={(e) => { void handleScheduleFile(e); }} />
+              <input ref={scheduleFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" multiple onChange={(e) => { void handleScheduleFile(e); }} />
+              <input ref={scheduleFolderRef} className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e) => { void handleScheduleFile(e); }} />
             </div>
 
             {schedulePhoto && (
@@ -1372,20 +1376,24 @@ export default function StudyHub({ account, shared, data, updateData, notify, on
       )}
 
       {showCourseImporter && (
-        <Modal title={isFr ? "Nouveau cours (Photo, fichier ou notes)" : "New course (Photo, file or notes)"} onClose={() => setShowCourseImporter(false)}>
+        <Modal title={isFr ? "Nouveau cours (Photo, fichier ou dossier)" : "New course (Photo, file or folder)"} onClose={() => setShowCourseImporter(false)}>
           <form className="form-stack" onSubmit={(e) => { void handleCreateCourseKit(e); }}>
             <div className="study-upload-bar">
               <button type="button" className="button button-primary" onClick={() => courseCameraRef.current?.click()} disabled={busyCourse}>
                 <Sym>photo_camera</Sym> {isFr ? "Photo / Galerie" : "Photo / Gallery"}
               </button>
               <button type="button" className="button button-secondary" onClick={() => courseFileRef.current?.click()} disabled={busyCourse}>
-                <Sym>upload_file</Sym> {isFr ? "Fichier" : "File"}
+                <Sym>upload_file</Sym> {isFr ? "Fichier(s)" : "File(s)"}
+              </button>
+              <button type="button" className="button button-secondary" onClick={() => courseFolderRef.current?.click()} disabled={busyCourse}>
+                <Sym>folder_open</Sym> {isFr ? "Dossier" : "Folder"}
               </button>
               <Btn kind="quiet" onClick={() => { setShowCourseImporter(false); setShowLibModal(true); }}>
                 <Sym>auto_stories</Sym> {isFr ? "Bibliothèque" : "Library"}
               </Btn>
-              <input ref={courseCameraRef} className="cache" type="file" accept="image/*" capture="environment" onChange={(e) => { void handleCourseFile(e); }} />
-              <input ref={courseFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" onChange={(e) => { void handleCourseFile(e); }} />
+              <input ref={courseCameraRef} className="cache" type="file" accept="image/*" capture="environment" multiple onChange={(e) => { void handleCourseFile(e); }} />
+              <input ref={courseFileRef} className="cache" type="file" accept="image/*,.pdf,.docx,.txt,.md" multiple onChange={(e) => { void handleCourseFile(e); }} />
+              <input ref={courseFolderRef} className="cache" type="file" multiple {...({ webkitdirectory: "" } as Record<string, string>)} onChange={(e) => { void handleCourseFile(e); }} />
             </div>
 
             {coursePhoto && (

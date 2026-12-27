@@ -20,6 +20,72 @@ import type { PageId } from "./types";
 
 type Section = "compte" | "apparence" | "langue" | "notifications" | "securite" | "donnees" | "apropos";
 
+interface DialCountry {
+  code: string;
+  dial: string;
+  flag: string;
+  nameFr: string;
+  nameEn: string;
+  sample: string;
+  stripLeadingZero?: boolean;
+}
+
+const DIAL_COUNTRIES: DialCountry[] = [
+  { code: "BJ", dial: "+229", flag: "🇧🇯", nameFr: "Bénin", nameEn: "Benin", sample: "01 97 00 00 00", stripLeadingZero: false },
+  { code: "FR", dial: "+33", flag: "🇫🇷", nameFr: "France", nameEn: "France", sample: "06 12 34 56 78", stripLeadingZero: true },
+  { code: "CI", dial: "+225", flag: "🇨🇮", nameFr: "Côte d'Ivoire", nameEn: "Côte d'Ivoire", sample: "01 02 03 04 05", stripLeadingZero: false },
+  { code: "SN", dial: "+221", flag: "🇸🇳", nameFr: "Sénégal", nameEn: "Senegal", sample: "77 123 45 67", stripLeadingZero: false },
+  { code: "TG", dial: "+228", flag: "🇹🇬", nameFr: "Togo", nameEn: "Togo", sample: "90 12 34 56", stripLeadingZero: false },
+  { code: "BF", dial: "+226", flag: "🇧🇫", nameFr: "Burkina Faso", nameEn: "Burkina Faso", sample: "70 12 34 56", stripLeadingZero: false },
+  { code: "ML", dial: "+223", flag: "🇲🇱", nameFr: "Mali", nameEn: "Mali", sample: "70 12 34 56", stripLeadingZero: false },
+  { code: "NE", dial: "+227", flag: "🇳🇪", nameFr: "Niger", nameEn: "Niger", sample: "90 12 34 56", stripLeadingZero: false },
+  { code: "GN", dial: "+224", flag: "🇬🇳", nameFr: "Guinée", nameEn: "Guinea", sample: "622 12 34 56", stripLeadingZero: false },
+  { code: "CM", dial: "+237", flag: "🇨🇲", nameFr: "Cameroun", nameEn: "Cameroon", sample: "6 70 12 34 56", stripLeadingZero: false },
+  { code: "GA", dial: "+241", flag: "🇬🇦", nameFr: "Gabon", nameEn: "Gabon", sample: "06 12 34 56", stripLeadingZero: false },
+  { code: "CG", dial: "+242", flag: "🇨🇬", nameFr: "Congo", nameEn: "Congo", sample: "06 123 45 67", stripLeadingZero: false },
+  { code: "CD", dial: "+243", flag: "🇨🇩", nameFr: "RD Congo", nameEn: "DR Congo", sample: "81 234 56 78", stripLeadingZero: true },
+  { code: "MA", dial: "+212", flag: "🇲🇦", nameFr: "Maroc", nameEn: "Morocco", sample: "06 12 34 56 78", stripLeadingZero: true },
+  { code: "TN", dial: "+216", flag: "🇹🇳", nameFr: "Tunisie", nameEn: "Tunisia", sample: "20 123 456", stripLeadingZero: false },
+  { code: "DZ", dial: "+213", flag: "🇩🇿", nameFr: "Algérie", nameEn: "Algeria", sample: "05 51 23 45 67", stripLeadingZero: true },
+  { code: "BE", dial: "+32", flag: "🇧🇪", nameFr: "Belgique", nameEn: "Belgium", sample: "0470 12 34 56", stripLeadingZero: true },
+  { code: "CH", dial: "+41", flag: "🇨🇭", nameFr: "Suisse", nameEn: "Switzerland", sample: "079 123 45 67", stripLeadingZero: true },
+  { code: "CA", dial: "+1", flag: "🇨🇦", nameFr: "Canada / USA", nameEn: "Canada / USA", sample: "514 555 0199", stripLeadingZero: false },
+  { code: "GB", dial: "+44", flag: "🇬🇧", nameFr: "Royaume-Uni", nameEn: "United Kingdom", sample: "07700 900077", stripLeadingZero: true },
+  { code: "DE", dial: "+49", flag: "🇩🇪", nameFr: "Allemagne", nameEn: "Germany", sample: "0151 23456789", stripLeadingZero: true },
+  { code: "ES", dial: "+34", flag: "🇪🇸", nameFr: "Espagne", nameEn: "Spain", sample: "612 34 56 78", stripLeadingZero: false },
+  { code: "IT", dial: "+39", flag: "🇮🇹", nameFr: "Italie", nameEn: "Italy", sample: "312 345 6789", stripLeadingZero: false },
+  { code: "OTHER", dial: "+", flag: "🌍", nameFr: "Autre pays", nameEn: "Other country", sample: "229 01 97 00 00", stripLeadingZero: false },
+];
+
+const SORTED_MATCH_COUNTRIES = [...DIAL_COUNTRIES]
+  .filter((c) => c.dial.length > 1)
+  .sort((a, b) => b.dial.length - a.dial.length);
+
+function splitPhoneWithDial(raw: string): { dial: string; local: string } {
+  const cleaned = raw.trim().replace(/^00/, "+");
+  if (!cleaned) return { dial: DIAL_COUNTRIES[0]!.dial, local: "" };
+  const compact = cleaned.replace(/[\s().-]+/g, "");
+  if (compact.startsWith("+")) {
+    const matched = SORTED_MATCH_COUNTRIES.find((c) => compact.startsWith(c.dial));
+    if (matched) {
+      return { dial: matched.dial, local: compact.slice(matched.dial.length) };
+    }
+    return { dial: "+", local: compact.slice(1) };
+  }
+  return { dial: DIAL_COUNTRIES[0]!.dial, local: cleaned };
+}
+
+function combinePhoneWithDial(dial: string, local: string): string {
+  let digits = local.replace(/\D/g, "");
+  if (!digits) return "";
+  if (dial === "+") return `+${digits}`;
+  const meta = DIAL_COUNTRIES.find((c) => c.dial === dial);
+  if (meta?.stripLeadingZero && digits.startsWith("0")) {
+    digits = digits.replace(/^0+/, "");
+  }
+  return digits ? `${dial}${digits}` : "";
+}
+
 const SECTIONS: { id: Section; labelKey: string; icon: string; hintKey: string }[] = [
   { id: "compte", labelKey: "settingsSectionProfile", icon: "person", hintKey: "settingsHintProfile" },
   { id: "apparence", labelKey: "settingsSectionAppearance", icon: "palette", hintKey: "settingsHintAppearance" },
@@ -130,7 +196,9 @@ export default function SettingsHub({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [confirmResetLang, setConfirmResetLang] = useState(false);
-  const [smsPhone, setSmsPhone] = useState(account.phone ?? "");
+  const initialParsedPhone = splitPhoneWithDial(account.phone ?? "");
+  const [smsDial, setSmsDial] = useState(initialParsedPhone.dial);
+  const [smsLocal, setSmsLocal] = useState(initialParsedPhone.local);
   const [smsCode, setSmsCode] = useState("");
   const [smsSession, setSmsSession] = useState<PhoneSmsSession | null>(null);
   const [smsSending, setSmsSending] = useState(false);
@@ -138,17 +206,34 @@ export default function SettingsHub({
   const [smsError, setSmsError] = useState("");
 
   useEffect(() => {
-    setSmsPhone(account.phone ?? "");
+    const parsed = splitPhoneWithDial(account.phone ?? "");
+    setSmsDial(parsed.dial);
+    setSmsLocal(parsed.local);
   }, [account.phone]);
 
   useEffect(() => () => cleanupPhoneRecaptcha(), []);
+
+  const smsCombinedPhone = combinePhoneWithDial(smsDial, smsLocal);
+  const activeCountryMeta = DIAL_COUNTRIES.find((c) => c.dial === smsDial) ?? DIAL_COUNTRIES[0]!;
+
+  function handleLocalPhoneInput(rawInput: string) {
+    setSmsError("");
+    const trimmed = rawInput.trim();
+    if (trimmed.startsWith("+") && trimmed.replace(/[\s().-]+/g, "").length >= 4) {
+      const parsed = splitPhoneWithDial(trimmed);
+      setSmsDial(parsed.dial);
+      setSmsLocal(parsed.local);
+      return;
+    }
+    setSmsLocal(rawInput);
+  }
 
   async function handleSendSmsCode() {
     if (smsSending) return;
     setSmsError("");
     setSmsSending(true);
     try {
-      const session = await startPhoneSmsVerification(smsPhone, "st-sms-recaptcha");
+      const session = await startPhoneSmsVerification(smsCombinedPhone, "st-sms-recaptcha");
       setSmsSession(session);
       setSmsCode("");
       notify(isFr ? "Code SMS envoyé ! Vérifie tes messages." : "SMS code sent! Check your messages.");
@@ -166,7 +251,9 @@ export default function SettingsHub({
     try {
       const verifiedPhone = await confirmPhoneSmsVerification(smsSession, smsCode);
       patch({ phone: verifiedPhone, phoneVerified: true });
-      setSmsPhone(verifiedPhone);
+      const parsed = splitPhoneWithDial(verifiedPhone);
+      setSmsDial(parsed.dial);
+      setSmsLocal(parsed.local);
       setSmsSession(null);
       setSmsCode("");
       notify(isFr ? "Numéro de téléphone vérifié par SMS ✓" : "Phone number verified via SMS ✓");
@@ -286,7 +373,11 @@ export default function SettingsHub({
           <span className="st-row-icon"><Sym>sms</Sym></span>
           <div>
             <strong>{isFr ? "Vérification du numéro par SMS" : "SMS phone verification"}</strong>
-            <small>{isFr ? "Format international requis (ex. +229 01 00 00 00 00 ou +33 6 12 34 56 78)." : "International format required (e.g. +1 555 123 4567)."}</small>
+            <small>
+              {isFr
+                ? "Choisis ton pays à gauche puis saisis ton numéro sans retaper l’indicatif."
+                : "Select your country on the left then enter your local phone number."}
+            </small>
           </div>
         </div>
         <Badge tone={account.phoneVerified ? "ok" : "warn"}>
@@ -295,15 +386,30 @@ export default function SettingsHub({
         </Badge>
       </div>
       <div className="st-sms-controls">
-        <input
-          type="tel"
-          value={smsPhone}
-          onChange={(e) => { setSmsPhone(e.target.value); setSmsError(""); }}
-          placeholder="+229 01 00 00 00 00"
-          aria-label={t("settingsPhone", language)}
-          maxLength={30}
-        />
-        <Btn kind="secondary" disabled={smsSending || !smsPhone.trim()} onClick={() => { void handleSendSmsCode(); }}>
+        <div className="st-phone-combo">
+          <select
+            className="st-phone-country"
+            value={smsDial}
+            onChange={(e) => { setSmsDial(e.target.value); setSmsError(""); }}
+            aria-label={isFr ? "Indicatif du pays" : "Country dial code"}
+          >
+            {DIAL_COUNTRIES.map((c) => (
+              <option key={c.code} value={c.dial}>
+                {c.flag} {isFr ? c.nameFr : c.nameEn} ({c.dial === "+" ? "+" : c.dial})
+              </option>
+            ))}
+          </select>
+          <input
+            className="st-phone-input"
+            type="tel"
+            value={smsLocal}
+            onChange={(e) => handleLocalPhoneInput(e.target.value)}
+            placeholder={activeCountryMeta.sample}
+            aria-label={t("settingsPhone", language)}
+            maxLength={24}
+          />
+        </div>
+        <Btn kind="secondary" disabled={smsSending || !smsCombinedPhone} onClick={() => { void handleSendSmsCode(); }}>
           {smsSending ? (isFr ? "Envoi SMS…" : "Sending SMS…") : smsSession ? (isFr ? "Renvoyer le code" : "Resend code") : (isFr ? "Envoyer le code SMS" : "Send SMS code")}
         </Btn>
       </div>
@@ -424,7 +530,29 @@ export default function SettingsHub({
                       <input value={account.email} readOnly />
                     </Field>
                     <Field label={t("settingsPhone", language)}>
-                      <input name="phone" type="tel" defaultValue={account.phone ?? ""} maxLength={30} placeholder="+000 00 00 00 00" />
+                      <div className="st-phone-combo">
+                        <select
+                          className="st-phone-country"
+                          value={smsDial}
+                          onChange={(e) => { setSmsDial(e.target.value); setSmsError(""); }}
+                          aria-label={isFr ? "Indicatif du pays" : "Country dial code"}
+                        >
+                          {DIAL_COUNTRIES.map((c) => (
+                            <option key={c.code} value={c.dial}>
+                              {c.flag} {isFr ? c.nameFr : c.nameEn} ({c.dial === "+" ? "+" : c.dial})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="st-phone-input"
+                          type="tel"
+                          value={smsLocal}
+                          onChange={(e) => handleLocalPhoneInput(e.target.value)}
+                          placeholder={activeCountryMeta.sample}
+                          maxLength={24}
+                        />
+                        <input type="hidden" name="phone" value={smsCombinedPhone} />
+                      </div>
                     </Field>
                     {account.student && (
                       <>

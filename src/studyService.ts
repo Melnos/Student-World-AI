@@ -277,12 +277,14 @@ export async function analyzeWeeklySchedule(input: {
   return { items, advice };
 }
 
-export async function compressStudyImage(file: File): Promise<{
+export type CompressedStudyPhoto = {
   name: string;
   previewUrl: string;
   base64: string;
   mimeType: string;
-}> {
+};
+
+export async function compressStudyImage(file: File): Promise<CompressedStudyPhoto> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Sélectionne une image (JPG, PNG ou WebP).");
   }
@@ -322,10 +324,120 @@ export async function compressStudyImage(file: File): Promise<{
   }
 }
 
+async function renderScannedPdfPage(file: File): Promise<CompressedStudyPhoto | null> {
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    const pdf = await loadingTask.promise;
+    try {
+      const page = await pdf.getPage(1);
+      const viewport = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      const base64 = dataUrl.split(",")[1] || "";
+      const thumbScale = Math.min(1, 360 / Math.max(canvas.width, canvas.height));
+      const thumbCanvas = document.createElement("canvas");
+      thumbCanvas.width = Math.max(1, Math.round(canvas.width * thumbScale));
+      thumbCanvas.height = Math.max(1, Math.round(canvas.height * thumbScale));
+      thumbCanvas.getContext("2d")?.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+      return {
+        name: `${file.name} (p.1)`,
+        previewUrl: thumbCanvas.toDataURL("image/jpeg", 0.72),
+        base64,
+        mimeType: "image/jpeg",
+      };
+    } finally {
+      await loadingTask.destroy();
+    }
+  } catch {
+    return null;
+  }
+}
+
 export async function extractStudyFile(file: File): Promise<{ name: string; content: string }> {
   const [extracted] = await extractAssistantFiles([file]);
   if (!extracted) throw new Error("Impossible d’extraire le contenu de ce document.");
   return { name: extracted.name, content: extracted.content };
+}
+
+const SUPPORTED_STUDY_EXT = /\.(txt|md|pdf|docx|png|jpe?g|webp|gif)$/i;
+
+export async function extractStudyFiles(inputFiles: FileList | File[]): Promise<{
+  label: string;
+  text: string;
+  photo: CompressedStudyPhoto | null;
+  fileCount: number;
+  skippedCount: number;
+}> {
+  const all = Array.from(inputFiles).filter((f) => f.size > 0 && !f.name.startsWith("."));
+  if (!all.length) throw new Error("Aucun fichier exploitable trouvé dans cette sélection.");
+
+  const supported = all.filter((f) => f.type.startsWith("image/") || SUPPORTED_STUDY_EXT.test(f.name));
+  const skippedCount = all.length - supported.length;
+  if (!supported.length) {
+    throw new Error("Choisis des fichiers PDF, DOCX, TXT, MD ou des photos (JPG/PNG/WebP).");
+  }
+
+  const chosen = supported.slice(0, 8);
+  const textParts: string[] = [];
+  let firstPhoto: CompressedStudyPhoto | null = null;
+  const processedNames: string[] = [];
+
+  for (const file of chosen) {
+    if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+      const photo = await compressStudyImage(file);
+      if (!firstPhoto) firstPhoto = photo;
+      processedNames.push(file.name);
+      continue;
+    }
+
+    try {
+      const [extracted] = await extractAssistantFiles([file]);
+      if (extracted?.content.trim()) {
+        textParts.push(`=== ${file.name} ===\n${extracted.content.trim()}`);
+        processedNames.push(file.name);
+      }
+    } catch {
+      if (file.name.toLowerCase().endsWith(".pdf") && !firstPhoto) {
+        const scannedPhoto = await renderScannedPdfPage(file);
+        if (scannedPhoto) {
+          firstPhoto = scannedPhoto;
+          processedNames.push(file.name);
+          continue;
+        }
+      }
+    }
+  }
+
+  if (!textParts.length && !firstPhoto) {
+    throw new Error("Impossible d’extraire du texte ou une image lisible depuis ces fichiers.");
+  }
+
+  const combinedText = textParts.join("\n\n").slice(0, 18000);
+  const firstWithRel = chosen[0] as File & { webkitRelativePath?: string };
+  const folderName = firstWithRel?.webkitRelativePath?.includes("/")
+    ? firstWithRel.webkitRelativePath.split("/")[0]
+    : "";
+  const label = folderName
+    ? `${folderName} (${processedNames.length} fichier${processedNames.length > 1 ? "s" : ""})`
+    : processedNames.length > 1
+      ? `${processedNames[0]?.replace(/\.[^.]+$/, "")} (+${processedNames.length - 1})`
+      : (processedNames[0]?.replace(/\.[^.]+$/, "") || "Dossier de cours");
+
+  return {
+    label,
+    text: combinedText,
+    photo: firstPhoto,
+    fileCount: processedNames.length,
+    skippedCount: skippedCount + Math.max(0, supported.length - chosen.length),
+  };
 }
 
 export async function extractLibraryDocumentText(documentId: string, fileName: string, fallbackDescription: string): Promise<string> {

@@ -2958,7 +2958,7 @@ html[data-theme="dark"] .slot-chip.is-locked,
     -webkit-backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
     box-shadow: 0 -6px 24px rgb(15 61 46 / 8%);
-    touch-action: pan-y;
+    touch-action: pan-x;
   }
   html.dark .mbn-bar,
   html[data-theme="dark"] .mbn-bar,
@@ -5752,15 +5752,46 @@ html[data-theme="dark"] .ws-danger-row h2,
   gap: 10px;
   align-items: center;
 }
-.st-sms-controls input {
-  flex: 1 1 220px;
+.st-phone-combo {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex: 1 1 260px;
   min-width: 0;
+}
+.st-phone-country {
+  flex: 0 0 auto;
+  max-width: 175px;
+  min-height: 42px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.st-phone-input,
+.st-sms-controls input {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 42px;
   padding: 10px 13px;
   border-radius: 11px;
   border: 1px solid var(--border);
   background: var(--paper);
   color: var(--ink);
   font-size: 14px;
+}
+@media (max-width: 520px) {
+  .st-phone-combo {
+    flex-direction: column;
+  }
+  .st-phone-country {
+    max-width: none;
+    width: 100%;
+  }
 }
 .st-sms-error {
   margin: 0;
@@ -5785,6 +5816,12 @@ html[data-theme="dark"] .st-sms-title strong,
 .theme-dark .st-sms-title strong {
   color: #f8fafc;
 }
+html.dark .st-phone-country,
+html[data-theme="dark"] .st-phone-country,
+.theme-dark .st-phone-country,
+html.dark .st-phone-input,
+html[data-theme="dark"] .st-phone-input,
+.theme-dark .st-phone-input,
 html.dark .st-sms-controls input,
 html[data-theme="dark"] .st-sms-controls input,
 .theme-dark .st-sms-controls input {
@@ -7334,12 +7371,36 @@ html[data-theme="dark"] .study-review-row.is-bad,
     padding: 0 4px;
     overflow-x: auto;
     overflow-y: hidden;
+    touch-action: pan-x;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     scroll-behavior: smooth;
   }
   .mbn-scroll::-webkit-scrollbar {
     display: none;
+  }
+  .mbn-arrow {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-soft);
+    color: var(--forest);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mbn-arrow:active {
+    transform: scale(0.94);
+  }
+  html.dark .mbn-arrow,
+  html[data-theme="dark"] .mbn-arrow,
+  .theme-dark .mbn-arrow {
+    background: #1f2630;
+    border-color: #30363d;
+    color: #6ee7b7;
   }
   .mbn-tab {
     position: relative;
