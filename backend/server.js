@@ -568,7 +568,7 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
           body: JSON.stringify({ model, messages: [{ role: "user", content: userContent }] }),
-          signal: AbortSignal.timeout(40000)
+          signal: AbortSignal.timeout(70000)
         });
         if (!response.ok) {
           if (isRetryableError(response.status)) { aiProviders.next(); attempts++; continue; }

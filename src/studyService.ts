@@ -61,7 +61,7 @@ function createTimeoutController(ms: number): { signal: AbortSignal; cleanup: ()
 async function callStudyPackEndpoint<T>(payload: StudyPackRequest): Promise<T> {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, "");
   const hasImage = Boolean(payload.imageBase64 || (payload.images && payload.images.length > 0));
-  const { signal, cleanup } = createTimeoutController(55000);
+  const { signal, cleanup } = createTimeoutController(90000);
 
   try {
     if (baseUrl) {
@@ -81,11 +81,11 @@ async function callStudyPackEndpoint<T>(payload: StudyPackRequest): Promise<T> {
             : "Server returned an empty response. Please retry.",
         );
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") {
+        if ((err as { name?: string })?.name === "AbortError" || /timeout|abort/i.test(err instanceof Error ? err.message : String(err))) {
           throw new Error(
             payload.language === "fr"
-              ? "La génération a pris trop de temps. Essaie avec moins de photos ou réessaie dans un instant."
-              : "Generation timed out. Try fewer photos or retry shortly.",
+              ? "L’analyse de l’IA a pris un peu de temps. Réessaie avec une photo un peu plus légère ou un cours plus court."
+              : "Generation timed out. Try a smaller image or shorter course.",
           );
         }
         // Only fall back to /api/ai/chat for text-only if the route isn't available on an older backend
