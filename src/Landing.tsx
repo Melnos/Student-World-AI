@@ -5,17 +5,37 @@ import { SiteLogo, Sym } from "./ui";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
 
-const photoFiles = import.meta.glob<string>("./assets/landing/*.{webp,jpg,jpeg,png}", { eager: true, query: "?url", import: "default" });
-const localPhotos = Object.values(photoFiles);
+import bibliothequeImg from "./assets/landing/bibliotheque.jpg";
+import candidaturesImg from "./assets/landing/candidatures.jpg";
+import communauteImg from "./assets/landing/communaute.jpg";
+import competitionsImg from "./assets/landing/competitions.jpg";
+import internshipsImg from "./assets/landing/internships.jpg";
+import opportunitesImg from "./assets/landing/opportunites.jpg";
+import scholarshipsImg from "./assets/landing/scholarships.jpg";
+import trainingImg from "./assets/landing/training.jpg";
+
+const CHAPTER_PHOTOS: Record<string, string> = {
+  opportunites: opportunitesImg,
+  candidatures: candidaturesImg,
+  bibliotheque: bibliothequeImg,
+  communaute: communauteImg,
+};
+const localPhotos: string[] = [
+  opportunitesImg,
+  candidaturesImg,
+  bibliothequeImg,
+  communauteImg,
+  scholarshipsImg,
+  internshipsImg,
+  trainingImg,
+  competitionsImg,
+];
 function chapterPhoto(name: string): string | undefined {
-  const key = Object.keys(photoFiles).find((k) => k.includes(`/${name}.`));
-  return key ? photoFiles[key] : undefined;
+  return CHAPTER_PHOTOS[name];
 }
 
-// Banque de photos libres de droits (Pexels et Unsplash). À chaque chargement, l'ordre change.
-// Tes propres images placées dans src/assets/landing passent en premier.
+// Banque de photos locales optimisées + secours externe si besoin
 const REMOTE: string[] = photoUrls;
-// Si tu as téléchargé les photos (npm run photos), on n'utilise qu'elles : plus rapide et indépendant d'internet.
 const POOL: string[] = localPhotos.length >= 8 ? localPhotos : [...localPhotos, ...REMOTE];
 function nextVisit(): number {
   try { const n = Number(window.localStorage.getItem("lp-visit") ?? "0") + 1; window.localStorage.setItem("lp-visit", String(n)); return n; } catch { return Math.floor(Math.random() * 1000); }
@@ -54,7 +74,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 function Glyph({ name }: { name: string }) {
   return <Sym>{name}</Sym>;
 }
-function Photo({ src, className, onFail, eager = false }: { src: string | undefined; className: string; onFail: (s: string) => void; eager?: boolean }) {
+function Photo({ src, className, onFail, eager = true }: { src: string | undefined; className: string; onFail: (s: string) => void; eager?: boolean }) {
   if (!src) return null;
   return (
     <img
@@ -62,7 +82,7 @@ function Photo({ src, className, onFail, eager = false }: { src: string | undefi
       src={src}
       alt=""
       loading={eager ? "eager" : "lazy"}
-      decoding={eager ? "sync" : "async"}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => onFail(src)}
     />
@@ -238,11 +258,13 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
         card.classList.toggle("on", i === ac && e > 0.7 && enter > 0.5);
       });
       const fl = ease(seg(sp, 0, 0.22)), fo = 1 - seg(sp, 0.13, 0.24);
-      fps.forEach((f) => {
-        if (isMobile) { f.style.visibility = "hidden"; return; }
+      fps.forEach((f, idx) => {
+        if (isMobile && idx > 1) { f.style.visibility = "hidden"; return; }
         const X = Number(f.dataset.x ?? 0), Y = Number(f.dataset.y ?? 0), D = Number(f.dataset.d ?? 1);
-        f.style.transform = `translate3d(calc(${X * fl * 46}vw + ${-sx * 36 * D}px), calc(${Y * fl * 40}vh + ${-sy * 24 * D}px), 0) scale(${1 + fl * fl * 1.5 * D}) rotate(${fl * X * 8}deg) skewY(${skew * 0.6}deg)`;
-        f.style.filter = `blur(${fl * fl * 5 * D}px)`;
+        const factorX = isMobile ? 20 : 46;
+        const factorY = isMobile ? 16 : 40;
+        f.style.transform = `translate3d(calc(${X * fl * factorX}vw + ${-sx * 28 * D}px), calc(${Y * fl * factorY}vh + ${-sy * 18 * D}px), 0) scale(${1 + fl * fl * (isMobile ? 0.5 : 1.5) * D}) rotate(${fl * X * 8}deg) skewY(${isMobile ? 0 : skew * 0.6}deg)`;
+        f.style.filter = isMobile ? "none" : `blur(${fl * fl * 5 * D}px)`;
         f.style.opacity = String(fo);
         f.style.visibility = fo > 0 ? "visible" : "hidden";
       });
@@ -397,17 +419,17 @@ export default function ScrollLanding({ onNavigate }: { onNavigate: (page: PageI
           })}
           <div className="lp-copy">
             <div className="lp-intro">
-              <span className="landing-tag lp-pop" style={{ animationDelay: "1.3s" }}><Glyph name="public" /> {t("lp_for_students_mobile", language)}</span>
-              <p className="eyebrow eyebrow-light lp-pop" style={{ animationDelay: "1.4s" }}>{t("lp_motto", language)}</p>
+              <span className="landing-tag lp-pop" style={{ animationDelay: "0.06s" }}><Glyph name="public" /> {t("lp_for_students_mobile", language)}</span>
+              <p className="eyebrow eyebrow-light lp-pop" style={{ animationDelay: "0.1s" }}>{t("lp_motto", language)}</p>
               <h1 aria-label={title}>{title.split(" ").map((w, i) => (
-                <Fragment key={i}><span className="lp-hwm" aria-hidden="true"><span className="lp-hw" style={{ animationDelay: `${1.45 + i * 0.07}s` }}>{w}</span></span>{" "}</Fragment>
+                <Fragment key={i}><span className="lp-hwm" aria-hidden="true"><span className="lp-hw" style={{ animationDelay: `${0.12 + i * 0.035}s` }}>{w}</span></span>{" "}</Fragment>
               ))}</h1>
-              <p className="lp-lead lp-pop" style={{ animationDelay: "2.1s" }}>{t("lp_lead", language)}</p>
-              <div className="lp-actions lp-pop" style={{ animationDelay: "2.25s" }}>
+              <p className="lp-lead lp-pop" style={{ animationDelay: "0.28s" }}>{t("lp_lead", language)}</p>
+              <div className="lp-actions lp-pop" style={{ animationDelay: "0.34s" }}>
                 <button className="button button-primary" type="button" onClick={() => onNavigate("inscription")}>{t("lp_create_space", language)} <span aria-hidden="true">→</span></button>
                 <a className="landing-secondary-link" href="#etapes" onClick={goTo("etapes")}>{t("lp_discover", language)}</a>
               </div>
-              <span className="lp-hint lp-pop" style={{ animationDelay: "2.5s" }}>{t("lp_scroll", language)}</span>
+              <span className="lp-hint lp-pop" style={{ animationDelay: "0.45s" }}>{t("lp_scroll", language)}</span>
             </div>
             {chapters.map((c) => (
               <div className="lp-chap" key={c.id}>

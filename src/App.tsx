@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type {
   AppData,
@@ -16,26 +16,42 @@ import { FAMILIES as fields } from "./families";
 import type { Prefs } from "./accounts";
 import { PUBLIC_PAGES, addLog, canAccess, homePage, loadShared, prefsOf, saveShared, unreadCount, watchShared, emptyShared } from "./accounts";
 import type { ReceivedApplication, Report, Shared } from "./accounts";
-import AuthScreen from "./AuthScreens";
 import type { AuthCtx, AuthView } from "./AuthScreens";
-import RoleShell from "./RoleShell";
-import { OrgApplications, OrgDashboard, OrgNotifications, OrgOffers, OrgProfile, OrgPublish, OrgStats } from "./OrgSpace";
 import type { SpaceProps } from "./OrgSpace";
-import { AdminDashboard, AdminLog, AdminOrgs, AdminReports, AdminStats, AdminUsers, AdminValidation, SuperAdmins, SuperTools } from "./AdminSpace";
 import ScrollLanding from "./Landing";
-import { OpportunityDetailPage } from "./pages/SecondaryPages";
-import ApplicationsBoard from "./Applications";
-import ChatPage from "./Chat";
-import HelpHub from "./Entraide";
-import LibraryHub from "./Library";
-import StudentNotifications from "./Notifications";
-import PeopleSearch from "./People";
-import LangueHub from "./LangueHub";
-import LearningPage from "./LearningPage";
-import { AdvancementToasts, ProgressionPage } from "./Progress";
-import SettingsHub from "./SettingsHub";
-import WorkspaceHub from "./WorkspaceHub";
-import MobileBottomNav from "./MobileBottomNav";
+
+const AuthScreen = lazy(() => import("./AuthScreens"));
+const RoleShell = lazy(() => import("./RoleShell"));
+const OrgApplications = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgApplications })));
+const OrgDashboard = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgDashboard })));
+const OrgNotifications = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgNotifications })));
+const OrgOffers = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgOffers })));
+const OrgProfile = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgProfile })));
+const OrgPublish = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgPublish })));
+const OrgStats = lazy(() => import("./OrgSpace").then((m) => ({ default: m.OrgStats })));
+const AdminDashboard = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminDashboard })));
+const AdminLog = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminLog })));
+const AdminOrgs = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminOrgs })));
+const AdminReports = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminReports })));
+const AdminStats = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminStats })));
+const AdminUsers = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminUsers })));
+const AdminValidation = lazy(() => import("./AdminSpace").then((m) => ({ default: m.AdminValidation })));
+const SuperAdmins = lazy(() => import("./AdminSpace").then((m) => ({ default: m.SuperAdmins })));
+const SuperTools = lazy(() => import("./AdminSpace").then((m) => ({ default: m.SuperTools })));
+const OpportunityDetailPage = lazy(() => import("./pages/SecondaryPages").then((m) => ({ default: m.OpportunityDetailPage })));
+const ApplicationsBoard = lazy(() => import("./Applications"));
+const ChatPage = lazy(() => import("./Chat"));
+const HelpHub = lazy(() => import("./Entraide"));
+const LibraryHub = lazy(() => import("./Library"));
+const StudentNotifications = lazy(() => import("./Notifications"));
+const PeopleSearch = lazy(() => import("./People"));
+const LangueHub = lazy(() => import("./LangueHub"));
+const LearningPage = lazy(() => import("./LearningPage"));
+const AdvancementToasts = lazy(() => import("./Progress").then((m) => ({ default: m.AdvancementToasts })));
+const ProgressionPage = lazy(() => import("./Progress").then((m) => ({ default: m.ProgressionPage })));
+const SettingsHub = lazy(() => import("./SettingsHub"));
+const WorkspaceHub = lazy(() => import("./WorkspaceHub"));
+const MobileBottomNav = lazy(() => import("./MobileBottomNav"));
 import { askAssistant } from "./assistant";
 import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, MAX_EXTRACTED_TEXT } from "./assistantFiles";
 import type { AssistantAttachment } from "./assistantFiles";
@@ -489,11 +505,13 @@ function Sidebar({
     });
   }
   
-  // Show only top 5 by default, rest are accessible via expand
+  // Show only top 5 by default, rest are accessible via "Plus"
   const visibleCount = 5;
   const visibleItems = sortedItems.slice(0, visibleCount);
   const hiddenItems = sortedItems.slice(visibleCount);
+  const hasActiveHidden = hiddenItems.some((item) => item.id === page);
   const [expanded, setExpanded] = useState(false);
+  const isOpen = expanded || hasActiveHidden;
   return (
     <aside className="sidebar">
       <a className="brand" href="#/accueil" onClick={(event) => { event.preventDefault(); onNavigate("accueil"); }}>
@@ -506,11 +524,13 @@ function Sidebar({
           <p className="nav-group-title">{t("mostVisited", language)}</p>
           <button
             type="button"
-            className={`nav-toggle ${expanded ? "expanded" : ""}`}
-            onClick={() => setExpanded(!expanded)}
-            aria-label={expanded ? "Réduire la navigation" : "Développer la navigation"}
+            className={`nav-toggle ${isOpen ? "expanded" : ""}`}
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? "Réduire la navigation" : "Afficher les autres sections"}
           >
-            {expanded ? "▲" : "▼"}
+            <Sym>{isOpen ? "expand_less" : "expand_more"}</Sym>
+            <span>{isOpen ? (language === "fr" ? "Moins" : "Less") : (language === "fr" ? "Plus" : "More")}</span>
           </button>
         </div>
         <div className="nav-group-list">
@@ -528,24 +548,36 @@ function Sidebar({
             </button>
           ))}
           {hiddenItems.length > 0 && (
-            <div className={`nav-group-list-more ${expanded ? "is-open" : ""}`}>
-              {hiddenItems.map((item) => (
-                <button
-                  key={item.id}
-                  className={`nav-link ${page === item.id ? "is-active" : ""}`}
-                  type="button"
-                  aria-current={page === item.id ? "page" : undefined}
-                  onClick={() => onNavigate(item.id)}
-                >
-                  <Icon>{item.icon}</Icon>
-                  <span>{t(item.label, language)}</span>
-                  {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
-                </button>
-              ))}
-              <span className="nav-count">
-                +{sortedItems.length - visibleCount} autres
-              </span>
-            </div>
+            <>
+              <div className={`nav-group-list-more ${isOpen ? "is-open" : ""}`}>
+                {hiddenItems.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`nav-link ${page === item.id ? "is-active" : ""}`}
+                    type="button"
+                    aria-current={page === item.id ? "page" : undefined}
+                    onClick={() => onNavigate(item.id)}
+                  >
+                    <Icon>{item.icon}</Icon>
+                    <span>{t(item.label, language)}</span>
+                    {(badges[item.id] ?? 0) > 0 && <b className="nav-badge">{badges[item.id]}</b>}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="nav-more-pill"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={isOpen}
+              >
+                <Sym>{isOpen ? "expand_less" : "expand_more"}</Sym>
+                <span>
+                  {isOpen
+                    ? (language === "fr" ? "Masquer" : "Hide")
+                    : `${language === "fr" ? "Plus" : "More"} (+${hiddenItems.length})`}
+                </span>
+              </button>
+            </>
           )}
         </div>
       </nav>
@@ -1364,6 +1396,8 @@ function App() {
     notify("Merci, ton signalement a été transmis à l’équipe.");
   }
 
+  const pageLoader = <main className="page-loading" role="status"><div className="spinner" aria-hidden="true" /><p>{language === "fr" ? "Chargement…" : "Loading…"}</p></main>;
+
   if (page === "accueil") return <LandingPage onNavigate={navigate} />;
 
   if (!account) {
@@ -1371,7 +1405,11 @@ function App() {
       return <main className="page-loading" role="status"><div className="spinner" aria-hidden="true" /><p>Chargement de ton espace…</p></main>;
     }
     if (!AUTH_PAGES.includes(page)) return null;
-    return <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />;
+    return (
+      <Suspense fallback={pageLoader}>
+        <AuthScreen view={page as AuthView} signupType={page === "inscription" && context === "organisation" ? "organization" : "student"} shared={shared} setShared={(next) => setShared(next)} ctx={authCtx} setCtx={setAuthCtx} onNavigate={navigate} />
+      </Suspense>
+    );
   }
   if (AUTH_PAGES.includes(page) || REDIRECTS[page] || !canAccess(account.role, page)) return null;
 
@@ -1381,7 +1419,7 @@ function App() {
   if (account.role !== "student") {
     return (
       <ThemeProvider>
-        <>
+        <Suspense fallback={pageLoader}>
           <RoleShell account={account} shared={shared} update={setShared} page={page} title={ROLE_TITLES[page] ?? ""} onNavigate={navigate} onLogout={logoutNow}>
             {page === "espace-organisation" && <OrgDashboard {...sp} />}
             {page === "organisation-profil" && <OrgProfile {...sp} />}
@@ -1403,7 +1441,7 @@ function App() {
             {page === "admin-outils" && <SuperTools {...sp} />}
           </RoleShell>
           {notice && <div className="toast" role="status">{notice}</div>}
-        </>
+        </Suspense>
       </ThemeProvider>
     );
   }
@@ -1422,7 +1460,9 @@ function App() {
             <header className="app-topbar">
               <div className="mobile-brand"><span className="brand-mark"><SiteLogo /></span><strong>Student World AI</strong></div>
               <span className="topbar-context">{copyTitle}</span>
-              <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
+              <Suspense fallback={null}>
+                <PeopleSearch me={account} shared={shared} update={setShared} onNavigate={navigate} />
+              </Suspense>
               <button type="button" className="topbar-user" onClick={() => navigate("parametres")} aria-label={t("openSettings", language)}>
                 <span>{account.name}</span>
                 <Avatar name={account.name} photo={account.photo} size={32} />
@@ -1433,37 +1473,45 @@ function App() {
             </header>
             <main className="page-content" key={`${page}-${context}`}>
               {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
-              {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
-              {page === "opportunites" && <OpportunitiesPage data={data} ownerId={account.id} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
-              {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
-              {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
-              {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}
-              {page === "bibliotheque" && <LibraryHub {...sp} />}
-              {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
-              {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
-              {page === "communaute" && <HelpHub {...sp} />}
+              <Suspense fallback={pageLoader}>
+                {page === "tableau-de-bord" && <Dashboard data={data} profile={profile} onNavigate={navigate} />}
+                {page === "opportunites" && <OpportunitiesPage data={data} ownerId={account.id} updateData={updateData} notify={notify} onOpenOpportunity={(item) => navigate("detail-offre", item.id)} />}
+                {page === "detail-offre" && <><OpportunityDetailPage opportunity={selectedOffer} onBack={() => navigate("opportunites")} onApply={startApplication} />{selectedOffer && <ReportBox onSend={(reason) => sendReport(selectedOffer, reason)} />}</>}
+                {page === "suivi-candidatures" && <ApplicationsBoard data={data} updateData={updateData} notify={notify} />}
+                {page === "calendrier" && <CalendarPage data={data} updateData={updateData} notify={notify} />}
+                {page === "bibliotheque" && <LibraryHub {...sp} />}
+                {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
+                {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
+                {page === "communaute" && <HelpHub {...sp} />}
 
-              {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
-              {page === "lecon-langue" && <LearningPage ownerId={account.id} lessonId={context} audioRate={prefs.audioRate ?? 0.95} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
+                {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
+                {page === "lecon-langue" && <LearningPage ownerId={account.id} lessonId={context} audioRate={prefs.audioRate ?? 0.95} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
 
-              {page === "messages" && <ChatPage {...sp} context={context} />}
-              {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
-              {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
-              {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
+                {page === "messages" && <ChatPage {...sp} context={context} />}
+                {page === "progression" && <ProgressionPage account={account} shared={shared} applications={applications} notify={notify} />}
+                {page === "notifications" && <StudentNotifications account={account} shared={shared} data={data} onNavigate={navigate} />}
+                {page === "parametres" && <SettingsHub {...sp} onProfileSaved={(name, university, field, specialty) => updateData((current) => ({ ...current, profile: current.profile ? { ...current.profile, name, university, field, specialty } : current.profile }))} />}
+              </Suspense>
               <footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer>
             </main>
           </div>
-          <MobileBottomNav
-            page={page}
-            allItems={navigation.flatMap((g) => g.items)}
-            frequencies={getNavFrequencies()}
-            navOrder={prefs.navOrder ?? "frequent"}
-            pinnedIds={prefs.mobileNav ?? []}
-            unreadMessages={unreadCount(shared, account.id)}
-            onNavigate={navigate}
-            onLogout={logoutNow}
-          />
-          {page === "progression" && <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />}
+          <Suspense fallback={null}>
+            <MobileBottomNav
+              page={page}
+              allItems={navigation.flatMap((g) => g.items)}
+              frequencies={getNavFrequencies()}
+              navOrder={prefs.navOrder ?? "frequent"}
+              pinnedIds={prefs.mobileNav ?? []}
+              unreadMessages={unreadCount(shared, account.id)}
+              onNavigate={navigate}
+              onLogout={logoutNow}
+            />
+          </Suspense>
+          {page === "progression" && (
+            <Suspense fallback={null}>
+              <AdvancementToasts account={account} shared={shared} applications={applications} enabled={prefs.achievementToasts} />
+            </Suspense>
+          )}
           {notice && <div className="toast" role="status">{notice}</div>}
       </div>
     </ThemeProvider>

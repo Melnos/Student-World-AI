@@ -10,6 +10,7 @@ export type NavItem = { id: PageId; label: string; icon: string };
 type Props = {
   page: PageId;
   allItems: NavItem[];
+  homePageId?: PageId;
   frequencies: Record<string, number>;
   navOrder: "frequent" | "custom";
   pinnedIds: PageId[];
@@ -21,6 +22,7 @@ type Props = {
 export default function MobileBottomNav({
   page,
   allItems,
+  homePageId = "tableau-de-bord",
   frequencies,
   navOrder,
   pinnedIds,
@@ -32,18 +34,18 @@ export default function MobileBottomNav({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const touchStartY = useRef<number | null>(null);
 
-  const dashboardItem = allItems.find((i) => i.id === "tableau-de-bord") ?? {
-    id: "tableau-de-bord" as PageId,
+  const dashboardItem = allItems.find((i) => i.id === homePageId) ?? allItems[0] ?? {
+    id: homePageId,
     label: "dashboard",
     icon: "dashboard",
   };
 
-  // Slots 2, 3, 4: NEVER include tableau-de-bord (locked in slot 1)
-  const others = allItems.filter((i) => i.id !== "tableau-de-bord");
+  // Slots 2, 3, 4: NEVER include homePageId (locked in slot 1)
+  const others = allItems.filter((i) => i.id !== dashboardItem.id);
   let middleItems: NavItem[];
   if (navOrder === "custom" && pinnedIds.length > 0) {
     const customPicked = pinnedIds
-      .filter((id) => id !== "tableau-de-bord")
+      .filter((id) => id !== dashboardItem.id)
       .map((id) => others.find((i) => i.id === id))
       .filter((item): item is NavItem => Boolean(item));
     const fillers = others.filter((i) => !customPicked.some((p) => p.id === i.id));

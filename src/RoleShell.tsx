@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { prefsOf, unreadCount } from "./accounts";
 import type { Account, Shared } from "./accounts";
+import MobileBottomNav from "./MobileBottomNav";
 import PeopleSearch from "./People";
 import type { PageId } from "./types";
 import { Avatar, Badge, SiteLogo, Sym } from "./ui";
@@ -63,6 +64,11 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
   const groups = org ? ORG_NAV : account.role === "superadmin" ? [...ADMIN_NAV, SUPER_NAV, ADMIN_ACCOUNT] : [...ADMIN_NAV, ADMIN_ACCOUNT];
   const caption = t(org ? "organizationSpace" : account.role === "superadmin" ? "superAdministration" : "admin", language);
   const pageTitle = rolePageTitleKeys[page] ? t(rolePageTitleKeys[page] as string, language) : title;
+  const allRoleItems = groups.flatMap((g) => g.items);
+  const roleHomeId: PageId = org ? "espace-organisation" : "administration";
+  const rolePinned: PageId[] = org
+    ? ["organisation-publier", "candidatures-recues", "messages"]
+    : ["admin-validation", "admin-utilisateurs", "messages"];
   return (
     <div className={`app-shell role-shell ${prefs.theme === "sombre" ? "theme-dark" : ""} ${prefs.reduceMotion ? "reduce-motion" : ""} text-size-${prefs.textSize ?? "normal"}`}>
       <aside className="sidebar">
@@ -101,6 +107,17 @@ export default function RoleShell({ account, shared, update, page, title, onNavi
         </header>
         <main className="page-content">{children}<footer className="app-footer">Student World AI <span>·</span> {t("footerCommunity", language)}</footer></main>
       </div>
+      <MobileBottomNav
+        page={page}
+        allItems={allRoleItems}
+        homePageId={roleHomeId}
+        frequencies={{}}
+        navOrder="custom"
+        pinnedIds={rolePinned}
+        unreadMessages={unread}
+        onNavigate={(target) => onNavigate(target)}
+        onLogout={onLogout}
+      />
     </div>
   );
 }

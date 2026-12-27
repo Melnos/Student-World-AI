@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import logoUrl from "./assets/logo.png";
 
 export function Sym({ children }: { children: string }) {
@@ -69,7 +70,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  const content = (
     <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-heading"><h2>{title}</h2><button type="button" className="icon-button" aria-label="Fermer" onClick={onClose}>×</button></div>
@@ -77,6 +78,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       </section>
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }
 export function dateLabel(value: string, language: "en" | "fr" = "fr"): string {
   if (!value) return language === "en" ? "Date not specified" : "Date à préciser";
