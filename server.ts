@@ -11,8 +11,8 @@ const MODEL = process.env.GOOGLE_MODEL || "gemini-helium";
 const SYSTEM_INSTRUCTION = [
   "Tu es l'assistant académique officiel de Student World AI.",
   "Tu aides les étudiants dans leurs révisions, résumés de cours, plans d'étude, candidatures de bourses, lettres de motivation et préparation aux examens.",
-  "Réponds dans la langue utilisée par l'étudiant (français par défaut si ambigu), de manière claire, structurée, concrète et encourageante.",
-  "Ne prétends jamais avoir accès à des documents ou informations privées qui n'ont pas été partagés dans la conversation.",
+  "Quand un bloc [CONTEXTE STUDENT WORLD AI — DONNÉES RÉELLES DU SITE] est fourni dans le message, tu AS accès à ces données (bibliothèque, offres vérifiées, candidatures, calendrier, suivi d'études, projets, entraide) et tu dois t'y référer directement sans jamais inventer de document absent de la liste.",
+  "Réponds dans la langue utilisée par l'étudiant (français par défaut si ambigu), de façon concise, claire, structurée et encourageante.",
 ].join(" ");
 
 type ChatMessage = {
@@ -47,7 +47,7 @@ function rateLimitAi(req: Request, res: Response, next: NextFunction) {
     next();
     return;
   }
-  if (bucket.count >= 25) {
+  if (bucket.count >= 8) {
     res.status(429).json({
       error: "Trop de requêtes en une minute. Patiente quelques instants avant de relancer l’analyse.",
     });
@@ -107,22 +107,34 @@ function mapGeminiError(error: unknown): { status: number; message: string } {
 }
 
 async function generateReply(ai: GoogleGenAI, messages: ChatMessage[]): Promise<string> {
+  const recent = messages.slice(-8).map((msg, idx, arr) => ({
+    role: msg.role,
+    content: msg.role === "assistant" && idx < arr.length - 1 ? msg.content.trim().slice(0, 1200) : msg.content.trim(),
+  }));
   const input =
-    messages.length === 1
-      ? messages[0]!.content.trim()
-      : messages.map((msg) => ({
+    recent.length === 1
+      ? recent[0]!.content
+      : recent.map((msg) => ({
           type: msg.role === "user" ? ("user_input" as const) : ("model_output" as const),
-          content: [{ type: "text" as const, text: msg.content.trim() }],
+          content: [{ type: "text" as const, text: msg.content }],
         }));
 
   let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const interaction = await ai.interactions.create({
-        model: MODEL,
-        input,
-        system_instruction: SYSTEM_INSTRUCTION,
-        store: false,
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: MODEL,
+          input,
+          system_instruction: SYSTEM_INSTRUCTION,
+          store: false,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(Object.assign(new Error("AI timeout"), { status: 504 })), 25_000);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
       });
       const reply = interaction.output_text?.trim();
       if (!reply) {
@@ -131,8 +143,8 @@ async function generateReply(ai: GoogleGenAI, messages: ChatMessage[]): Promise<
       return reply;
     } catch (error) {
       lastError = error;
-      if (attempt < 2 && isTransientError(error)) {
-        await new Promise((resolve) => setTimeout(resolve, 400 * Math.pow(2, attempt)));
+      if (attempt < 1 && isTransientError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
         continue;
       }
       break;

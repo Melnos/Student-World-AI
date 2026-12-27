@@ -5,6 +5,7 @@ const multer = require("multer");
 const admin = require("firebase-admin");
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
+const zlib = require("zlib");
 const { GoogleGenAI } = require("@google/genai");
 const {
   ApiError,
@@ -43,19 +44,59 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "6mb" }));
 
+const AI_MAX_PER_MIN = Math.max(2, Number(process.env.AI_MAX_PER_MIN) || 8);
+const AI_MAX_PER_DAY = Math.max(10, Number(process.env.AI_MAX_PER_DAY) || 60);
 const aiBuckets = new Map();
+const aiDailyBuckets = new Map();
+const aiChatCache = new Map();
+const aiStudyCache = new Map();
+const CHAT_CACHE_TTL_MS = 30 * 60 * 1000;
+const STUDY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function getCache(cache, key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCache(cache, key, value, ttlMs, maxSize) {
+  if (cache.size >= maxSize) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function hashCacheKey(raw) {
+  return crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
 function rateLimitAi(req, res, next) {
   const key = req.user?.uid || req.ip || "anon";
   const now = Date.now();
   const bucket = aiBuckets.get(key);
   if (!bucket || now > bucket.resetAt) {
     aiBuckets.set(key, { count: 1, resetAt: now + 60000 });
-    return next();
+  } else if (bucket.count >= AI_MAX_PER_MIN) {
+    return res.status(429).json({ error: "Trop de requêtes en une minute. Patiente quelques instants avant de relancer." });
+  } else {
+    bucket.count += 1;
   }
-  if (bucket.count >= 25) {
-    return res.status(429).json({ error: "Trop de requêtes en une minute. Patiente quelques instants." });
+
+  const dayKey = `${key}:${new Date(now).toISOString().slice(0, 10)}`;
+  const daily = aiDailyBuckets.get(dayKey);
+  if (!daily) {
+    if (aiDailyBuckets.size > 2000) aiDailyBuckets.clear();
+    aiDailyBuckets.set(dayKey, 1);
+  } else if (daily >= AI_MAX_PER_DAY) {
+    return res.status(429).json({ error: "Tu as atteint ta limite quotidienne de requêtes IA. Reviens demain ou consulte les fiches déjà générées." });
+  } else {
+    aiDailyBuckets.set(dayKey, daily + 1);
   }
-  bucket.count += 1;
   return next();
 }
 
@@ -97,6 +138,78 @@ const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supaba
 const openAIBaseUrl = process.env.OPENAI_BASE_URL || "https://api.openai.com/v1";
 const openAIModel = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const sharedStateRef = db ? db.collection("sharedData").doc("state") : null;
+
+// ── Compression (gzip) + chiffrement au repos (AES-256-GCM) pour Firestore ───
+
+function getDataEncryptionKey() {
+  const secret = (process.env.DATA_ENCRYPTION_KEY || "").trim() || (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+  if (!secret) return null;
+  return crypto.createHash("sha256").update(`student-world-ai:enc:v1:${secret}`).digest();
+}
+
+function decodeSharedSnapshot(snapshot) {
+  if (!snapshot || !snapshot.exists) return defaultSharedState();
+  const raw = snapshot.data() || {};
+  if (raw._fmt === "gz+aes256gcm" && typeof raw.data === "string" && typeof raw.iv === "string" && typeof raw.tag === "string") {
+    const key = getDataEncryptionKey();
+    if (!key) {
+      throw new ApiError(500, "Clé de déchiffrement serveur indisponible.");
+    }
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(raw.iv, "base64"));
+    decipher.setAuthTag(Buffer.from(raw.tag, "base64"));
+    const compressed = Buffer.concat([decipher.update(Buffer.from(raw.data, "base64")), decipher.final()]);
+    const json = zlib.gunzipSync(compressed).toString("utf8");
+    const parsed = JSON.parse(json);
+    return { ...defaultSharedState(), ...parsed, revision: Number(raw.revision ?? parsed.revision ?? 0) };
+  }
+  if (raw._fmt === "gz" && typeof raw.data === "string") {
+    const json = zlib.gunzipSync(Buffer.from(raw.data, "base64")).toString("utf8");
+    const parsed = JSON.parse(json);
+    return { ...defaultSharedState(), ...parsed, revision: Number(raw.revision ?? parsed.revision ?? 0) };
+  }
+  return { ...defaultSharedState(), ...raw };
+}
+
+function encodeSharedState(state, revision) {
+  const { revision: _oldRev, updatedAt: _oldAt, _fmt, iv: _iv, tag: _tag, data: _d, ...clean } = state;
+  void _oldRev; void _oldAt; void _fmt; void _iv; void _tag; void _d;
+  const compact = { ...defaultSharedState(), ...clean, session: null };
+  if (Array.isArray(compact.log) && compact.log.length > 200) {
+    compact.log = compact.log.slice(0, 200);
+  }
+  const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(compact), "utf8"), { level: 6 });
+  const key = getDataEncryptionKey();
+  if (key) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const data = encrypted.toString("base64");
+    if (data.length > 900000) {
+      throw new ApiError(413, "Les données partagées dépassent la limite autorisée.");
+    }
+    return {
+      _fmt: "gz+aes256gcm",
+      _v: 1,
+      iv: iv.toString("base64"),
+      tag: tag.toString("base64"),
+      data,
+      revision,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+  }
+  const data = compressed.toString("base64");
+  if (data.length > 900000) {
+    throw new ApiError(413, "Les données partagées dépassent la limite autorisée.");
+  }
+  return {
+    _fmt: "gz",
+    _v: 1,
+    data,
+    revision,
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+}
 
 // ── Gestion des fournisseurs IA ──────────────────────────────────────────────
 
@@ -239,6 +352,18 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, rateLimitAi, as
     return res.status(400).json({ error: "La conversation est vide ou contient un message invalide ou trop long." });
   }
 
+  const compactMessages = messages.slice(-8).map((msg, idx, arr) => ({
+    role: msg.role,
+    content: msg.role === "assistant" && idx < arr.length - 1 ? msg.content.trim().slice(0, 1200) : msg.content.trim()
+  }));
+  const chatCacheKey = compactMessages.length === 1 ? hashCacheKey(compactMessages[0].content.toLowerCase()) : "";
+  if (chatCacheKey) {
+    const cached = getCache(aiChatCache, chatCacheKey);
+    if (cached) {
+      return res.json({ modelUsed: cached.modelUsed, reply: cached.reply, cached: true });
+    }
+  }
+
   let attempts = 0;
   const maxAttempts = aiProviders.providers.length;
   if (maxAttempts === 0) {
@@ -257,26 +382,34 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, rateLimitAi, as
 
     try {
       if (provider.kind === "gemini" && provider.client) {
-        const input = messages.length === 1
-          ? messages[0].content.trim()
-          : messages.map((msg) => ({
+        const input = compactMessages.length === 1
+          ? compactMessages[0].content
+          : compactMessages.map((msg) => ({
               type: msg.role === "user" ? "user_input" : "model_output",
-              content: [{ type: "text", text: msg.content.trim() }]
+              content: [{ type: "text", text: msg.content }]
             }));
-        const interaction = await provider.client.interactions.create({
-          model,
-          input,
-          system_instruction:
-            "Tu es l'assistant académique officiel de Student World AI. Aide les étudiants dans leurs études, résumés, candidatures et lettres de motivation dans la langue de l'étudiant.",
-          store: false
-        });
+        let timeoutId;
+        const interaction = await Promise.race([
+          provider.client.interactions.create({
+            model,
+            input,
+            system_instruction:
+              "Tu es l'assistant académique officiel de Student World AI. Quand un bloc [CONTEXTE STUDENT WORLD AI] est fourni, utilise-le directement pour répondre sur la bibliothèque, les offres, les candidatures, le calendrier et les études, sans inventer de document absent. Réponds dans la langue de l'étudiant de façon concise, claire et structurée.",
+            store: false
+          }),
+          new Promise((_, reject) => {
+            timeoutId = setTimeout(() => reject(Object.assign(new Error("AI timeout"), { status: 504 })), 25000);
+          })
+        ]).finally(() => clearTimeout(timeoutId));
         const reply = interaction.output_text;
         if (typeof reply !== "string" || !reply.trim()) {
           aiProviders.next();
           attempts++;
           continue;
         }
-        return res.json({ modelUsed: model, reply: reply.trim() });
+        const trimmed = reply.trim();
+        if (chatCacheKey) setCache(aiChatCache, chatCacheKey, { modelUsed: model, reply: trimmed }, CHAT_CACHE_TTL_MS, 150);
+        return res.json({ modelUsed: model, reply: trimmed });
       }
 
       const baseUrl = provider.baseUrl;
@@ -288,7 +421,7 @@ app.post("/api/ai/chat", verifyFirebaseToken, requireActiveUser, rateLimitAi, as
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`
         },
-        body: JSON.stringify({ model, messages }),
+        body: JSON.stringify({ model, messages: compactMessages, max_tokens: 700 }),
         signal: AbortSignal.timeout(30000)
       });
 
@@ -372,6 +505,12 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
         content ? `Programme / précisions :\n${content.slice(0, 12000)}` : ""
       ].filter(Boolean).join("\n");
 
+  const studyCacheKey = hashCacheKey(`${mode}|${lang}|${title}|${subject}|${content.slice(0, 12000)}|${hasImage ? imageBase64.slice(0, 2000) + imageBase64.length : ""}`);
+  const cachedStudy = getCache(aiStudyCache, studyCacheKey);
+  if (cachedStudy) {
+    return res.json({ modelUsed: cachedStudy.modelUsed, result: cachedStudy.result, cached: true });
+  }
+
   let attempts = 0;
   while (attempts < aiProviders.providers.length) {
     const provider = aiProviders.getCurrent();
@@ -421,6 +560,7 @@ app.post("/api/ai/study-pack", verifyFirebaseToken, requireActiveUser, rateLimit
       }
       const cleaned = rawText.trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/, "");
       const parsed = JSON.parse(cleaned);
+      setCache(aiStudyCache, studyCacheKey, { modelUsed: model, result: parsed }, STUDY_CACHE_TTL_MS, 80);
       return res.json({ modelUsed: model, result: parsed });
     } catch (err) {
       console.error("study-pack error:", err?.message || err);
@@ -522,7 +662,7 @@ app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
         transaction.get(userRef),
         transaction.get(sharedStateRef)
       ]);
-      const shared = sharedSnapshot.exists ? { ...defaultSharedState(), ...sharedSnapshot.data() } : defaultSharedState();
+      const shared = decodeSharedSnapshot(sharedSnapshot);
       const existingAccount = shared.accounts.find((account) => account.id === uid || String(account.email).toLowerCase() === email);
       const configuredSuperAdminEmail = String(process.env.SUPERADMIN_EMAIL || "").trim().toLowerCase();
       const canBootstrapSuperAdmin = async (role) => {
@@ -592,7 +732,7 @@ app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
           reads
         };
       });
-      transaction.set(sharedStateRef, {
+      transaction.set(sharedStateRef, encodeSharedState({
         ...shared,
         accounts,
         library: (shared.library || []).map((item) => ({ ...item, depositorId: replaceId(item.depositorId) })),
@@ -605,9 +745,8 @@ app.post("/api/auth/provision", verifyFirebaseToken, async (req, res) => {
         })),
         proposals: (shared.proposals || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
         verified: (shared.verified || []).map((item) => ({ ...item, ownerId: replaceId(item.ownerId) })),
-        threads, session: null, revision: Number(shared.revision || 0) + 1,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
+        threads, session: null
+      }, Number(shared.revision || 0) + 1));
     });
 
     const userRecord = await admin.auth().getUser(uid);
@@ -624,19 +763,17 @@ app.get("/api/data/shared", verifyFirebaseToken, requireActiveUser, async (req, 
   try {
     const result = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(sharedStateRef);
-      const stored = snapshot.exists ? snapshot.data() : {};
-      const { revision: storedRevision, updatedAt, ...state } = stored;
+      const rawStored = snapshot.exists ? snapshot.data() : {};
+      const stored = decodeSharedSnapshot(snapshot);
+      const { revision: storedRevision, ...state } = stored;
       const accounts = (state.accounts || []).map(withoutLegacyCredentials);
       const canonical = { ...defaultSharedState(), ...state, accounts, session: null };
       const revision = Number(storedRevision || 0);
-      if (snapshot.exists && !sameValue(state.accounts || [], accounts)) {
-        transaction.set(sharedStateRef, {
-          ...canonical, revision: revision + 1,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+      const needsEncryptionUpgrade = snapshot.exists && !rawStored._fmt;
+      if (snapshot.exists && (needsEncryptionUpgrade || !sameValue(state.accounts || [], accounts))) {
+        transaction.set(sharedStateRef, encodeSharedState(canonical, revision + 1));
         return { data: publicSharedState(canonical, requestIdentity(req)), revision: revision + 1 };
       }
-      void updatedAt;
       return { data: publicSharedState(canonical, requestIdentity(req)), revision };
     });
     return res.json(result);
@@ -655,12 +792,11 @@ app.post("/api/data/shared", verifyFirebaseToken, requireActiveUser, async (req,
   try {
     const changes = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(sharedStateRef);
-      const previous = snapshot.exists ? { ...defaultSharedState(), ...snapshot.data() } : defaultSharedState();
+      const previous = decodeSharedSnapshot(snapshot);
       const currentRevision = Number(previous.revision || 0);
       if (revision !== currentRevision) throw new ApiError(409, "Les données ont changé depuis leur chargement. Recharge la page avant de réessayer.");
       const identity = requestIdentity(req);
       const prepared = prepareSharedChanges(previous, incoming, identity);
-      if (JSON.stringify(prepared).length > 850000) throw new ApiError(413, "Les données partagées dépassent la limite autorisée.");
 
       const nextAccounts = new Map(prepared.accounts.map((account) => [account.id, account]));
       const accountChanges = previous.accounts.filter((account) => {
@@ -679,10 +815,7 @@ app.post("/api/data/shared", verifyFirebaseToken, requireActiveUser, async (req,
         }
       });
       const nextRevision = currentRevision + 1;
-      transaction.set(sharedStateRef, {
-        ...prepared, session: null, revision: nextRevision,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
+      transaction.set(sharedStateRef, encodeSharedState({ ...prepared, session: null }, nextRevision));
       return {
         revision: nextRevision,
         removed: accountChanges.filter((account) => !nextAccounts.has(account.id)).map((account) => account.id),
@@ -908,7 +1041,7 @@ app.post("/api/admin/accounts", verifyFirebaseToken, requireActiveUser, async (r
         transaction.get(sharedStateRef)
       ]);
       if (userSnapshot.exists) throw new ApiError(409, "Un compte existe déjà avec cette adresse.");
-      const shared = sharedSnapshot.exists ? { ...defaultSharedState(), ...sharedSnapshot.data() } : defaultSharedState();
+      const shared = decodeSharedSnapshot(sharedSnapshot);
       if (shared.accounts.some((account) => String(account.email).toLowerCase() === email)) {
         throw new ApiError(409, "Un compte existe déjà avec cette adresse.");
       }
@@ -918,13 +1051,11 @@ app.post("/api/admin/accounts", verifyFirebaseToken, requireActiveUser, async (r
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       });
-      transaction.set(sharedStateRef, {
+      transaction.set(sharedStateRef, encodeSharedState({
         ...shared,
         accounts: [...shared.accounts, { id: user.uid, email, name, role: "admin", status: "Actif", emailVerified: true, createdAt: now }],
-        session: null,
-        revision: Number(shared.revision || 0) + 1,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
+        session: null
+      }, Number(shared.revision || 0) + 1));
     });
     return res.json({ ok: true });
   } catch (error) {
@@ -955,15 +1086,13 @@ app.post("/api/admin/accounts/:uid", verifyFirebaseToken, requireActiveUser, asy
       await admin.auth().deleteUser(uid);
       await db.runTransaction(async (transaction) => {
         const stateSnapshot = await transaction.get(sharedStateRef);
-        const state = stateSnapshot.exists ? { ...defaultSharedState(), ...stateSnapshot.data() } : defaultSharedState();
+        const state = decodeSharedSnapshot(stateSnapshot);
         transaction.delete(userRef);
-        transaction.set(sharedStateRef, {
+        transaction.set(sharedStateRef, encodeSharedState({
           ...state,
           accounts: state.accounts.filter((account) => account.id !== uid),
-          session: null,
-          revision: Number(state.revision || 0) + 1,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+          session: null
+        }, Number(state.revision || 0) + 1));
       });
       return res.json({ ok: true });
     }
@@ -972,15 +1101,13 @@ app.post("/api/admin/accounts/:uid", verifyFirebaseToken, requireActiveUser, asy
     if (action === "suspend") await admin.auth().revokeRefreshTokens(uid);
     await db.runTransaction(async (transaction) => {
       const stateSnapshot = await transaction.get(sharedStateRef);
-      const state = stateSnapshot.exists ? { ...defaultSharedState(), ...stateSnapshot.data() } : defaultSharedState();
+      const state = decodeSharedSnapshot(stateSnapshot);
       transaction.set(userRef, { status, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-      transaction.set(sharedStateRef, {
+      transaction.set(sharedStateRef, encodeSharedState({
         ...state,
         accounts: state.accounts.map((account) => account.id === uid ? { ...account, status } : account),
-        session: null,
-        revision: Number(state.revision || 0) + 1,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      });
+        session: null
+      }, Number(state.revision || 0) + 1));
     });
     return res.json({ ok: true });
   } catch (error) {
@@ -1013,7 +1140,7 @@ app.get("/api/library/:documentId/download-url", verifyFirebaseToken, requireAct
   if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
   try {
     const snapshot = await sharedStateRef.get();
-    const item = (snapshot.exists ? snapshot.data().library || [] : []).find((entry) => entry.id === req.params.documentId);
+    const item = (decodeSharedSnapshot(snapshot).library || []).find((entry) => entry.id === req.params.documentId);
     if (!item) return res.status(404).json({ error: "Document introuvable dans la bibliothèque." });
     const path = `library/${item.depositorId}/${item.id}`;
     const { data, error } = await supabase.storage.from(supabaseBucket).createSignedUrl(path, 60);
@@ -1029,7 +1156,7 @@ app.post("/api/library/:documentId/delete", verifyFirebaseToken, requireActiveUs
   if (!supabase) return res.status(503).json({ error: "Supabase Storage n’est pas configuré sur le backend." });
   try {
     const snapshot = await sharedStateRef.get();
-    const item = (snapshot.exists ? snapshot.data().library || [] : []).find((entry) => entry.id === req.params.documentId);
+    const item = (decodeSharedSnapshot(snapshot).library || []).find((entry) => entry.id === req.params.documentId);
     if (!item) return res.status(404).json({ error: "Document introuvable dans la bibliothèque." });
     if (item.depositorId !== req.user.uid && !["admin", "superadmin"].includes(req.user.role)) {
       return res.status(403).json({ error: "Tu ne peux pas supprimer ce document." });
@@ -1053,7 +1180,7 @@ app.post("/api/chat/attachments/upload", verifyFirebaseToken, requireActiveUser,
   }
   try {
     const snapshot = await sharedStateRef.get();
-    const thread = (snapshot.exists ? snapshot.data().threads || [] : []).find((item) => item.id === threadId);
+    const thread = (decodeSharedSnapshot(snapshot).threads || []).find((item) => item.id === threadId);
     if (!thread || !(thread.memberIds || []).includes(req.user.uid)) {
       return res.status(404).json({ error: "Conversation introuvable." });
     }
@@ -1090,7 +1217,7 @@ app.get("/api/chat/attachments/:threadId/:messageId/download-url", verifyFirebas
   }
   try {
     const snapshot = await sharedStateRef.get();
-    const thread = (snapshot.exists ? snapshot.data().threads || [] : []).find((item) => item.id === threadId);
+    const thread = (decodeSharedSnapshot(snapshot).threads || []).find((item) => item.id === threadId);
     if (!thread || !(thread.memberIds || []).includes(req.user.uid)) {
       return res.status(404).json({ error: "Conversation introuvable." });
     }

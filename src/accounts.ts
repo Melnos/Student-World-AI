@@ -24,7 +24,7 @@ export const defaultPrefs: Prefs = {
   notifyHelp: true, notifyMessages: true, notifyOffers: true, achievementToasts: true, theme: "clair", reduceMotion: false,
   uiLang: "en",
   mobileNav: ["tableau-de-bord", "opportunites", "bibliotheque", "apprentissage-langues", "messages"],
-  navOrder: "frequent",
+  navOrder: "custom",
   textSize: "normal",
   audioRate: 0.95,
   autoPlayAudio: false,
@@ -176,7 +176,7 @@ export function saveShared(shared: Shared): Promise<void> {
 
 export function addLog(shared: Shared, actor: string, action: string): Shared {
   const entry: LogEntry = { id: makeId(), at: new Date().toISOString(), actor, action };
-  return { ...shared, log: [entry, ...shared.log].slice(0, 500) };
+  return { ...shared, log: [entry, ...shared.log].slice(0, 200) };
 }
 
 export function homePage(role: Role): PageId {

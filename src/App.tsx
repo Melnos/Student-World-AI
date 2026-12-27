@@ -53,10 +53,8 @@ const SettingsHub = lazy(() => import("./SettingsHub"));
 const StudyHub = lazy(() => import("./StudyHub"));
 const WorkspaceHub = lazy(() => import("./WorkspaceHub"));
 const MobileBottomNav = lazy(() => import("./MobileBottomNav"));
+const AssistantHub = lazy(() => import("./AssistantHub"));
 import ErrorBoundary from "./components/ErrorBoundary";
-import { askAssistant } from "./assistant";
-import { extractAssistantFiles, MAX_ASSISTANT_FILES, MAX_ASSISTANT_FILES_SIZE, MAX_EXTRACTED_TEXT } from "./assistantFiles";
-import type { AssistantAttachment } from "./assistantFiles";
 import { logoutFirebase, watchFirebaseUser } from "./firebaseAuth";
 import { firebaseAuth } from "./firebase";
 import { Avatar, CountUp, SiteLogo, Sym, safeHttpUrl } from "./ui";
@@ -872,224 +870,6 @@ function CalendarPage({
   );
 }
 
-function AssistantPage({
-  data,
-  updateData,
-}: {
-  data: AppData;
-  updateData: UpdateData;
-}) {
-  const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
-  const [assistantFiles, setAssistantFiles] = useState<AssistantAttachment[]>([]);
-  const [processingFiles, setProcessingFiles] = useState(false);
-  const [assistantError, setAssistantError] = useState("");
-  const logRef = useRef<HTMLDivElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
-  }, [data.assistantMessages.length, sending]);
-
-  async function sendMessage(text = message) {
-    const content = text.trim();
-    if ((!content && assistantFiles.length === 0) || sending || processingFiles) return;
-    const now = new Date().toISOString();
-    const userMessage = {
-      id: makeId(),
-      role: "student" as const,
-      text: content || "Analyse les fichiers joints.",
-      sentAt: now,
-      ...(assistantFiles.length ? { attachments: assistantFiles } : {}),
-    };
-    const conversation = [
-      ...data.assistantMessages,
-      userMessage,
-    ].slice(-20).map((item) => ({
-      role: item.role === "student" ? "user" as const : "assistant" as const,
-      content: [item.text, ...(item.attachments ?? []).map((attachment) => `Fichier joint : ${attachment.name}\n${attachment.content}`)].join("\n\n"),
-    }));
-    updateData((current) => ({
-      ...current,
-      assistantMessages: [...current.assistantMessages, userMessage],
-    }));
-    setMessage("");
-    setAssistantFiles([]);
-    setSending(true);
-    setAssistantError("");
-    try {
-      const result = await askAssistant(conversation);
-      updateData((current) => ({
-        ...current,
-        assistantMessages: [
-          ...current.assistantMessages,
-          { id: makeId(), role: "system", text: result.reply, sentAt: new Date().toISOString() },
-        ],
-      }));
-    } catch (error) {
-      setAssistantError(toUserErrorMessage(error, "fr", "assistant"));
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return (
-    <div className="ai-compact-shell">
-      <div className="card ai-chat-card">
-        <header className="ai-chat-head">
-          <span className="ai-mark"><SiteLogo size={34} /></span>
-          <div>
-            <h2>Assistant IA</h2>
-            <p>Aide aux études, résumés et candidatures</p>
-          </div>
-          {data.assistantMessages.length > 0 && (
-            <button
-              type="button"
-              className="button button-quiet"
-              onClick={() => updateData((curr) => ({ ...curr, assistantMessages: [] }))}
-            >
-              Effacer
-            </button>
-          )}
-        </header>
-
-        <div className="ai-chat-body" aria-live="polite" ref={logRef}>
-          {!data.assistantMessages.length ? (
-            <div className="ai-empty">
-              <span className="ai-mark is-lg"><SiteLogo size={48} /></span>
-              <h3>Comment puis-je t’aider ?</h3>
-              <p className="muted small">Choisis une suggestion ou écris ta question ci-dessous.</p>
-              <div className="ai-starters">
-                {[
-                  "Planifie mes révisions de la semaine",
-                  "Liste les pièces pour une bourse",
-                  "Corrige ma lettre de motivation",
-                ].map((prompt) => (
-                  <button key={prompt} type="button" onClick={() => setMessage(prompt)}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            data.assistantMessages.map((item) => {
-              const isMe = item.role === "student";
-              return (
-                <div className={`ai-msg ${isMe ? "is-me" : "is-ai"}`} key={item.id}>
-                  {!isMe && <span className="ai-msg-avatar"><SiteLogo size={28} /></span>}
-                  <div className="ai-msg-col">
-                    <div className="ai-bubble">
-                      <p>{item.text}</p>
-                      {item.attachments?.map((attachment, index) => (
-                        <span className="ai-file-tag" key={`${attachment.name}-${index}`}>
-                          <Sym>attach_file</Sym> {attachment.name}
-                        </span>
-                      ))}
-                    </div>
-                    <small className="ai-msg-meta">{isMe ? "Toi" : "Student World AI"}</small>
-                  </div>
-                </div>
-              );
-            })
-          )}
-          {sending && (
-            <div className="ai-msg is-ai">
-              <span className="ai-msg-avatar"><SiteLogo size={28} /></span>
-              <div className="ai-msg-col">
-                <div className="ai-bubble"><p className="muted">Rédaction en cours…</p></div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {assistantError && (
-          <div className="ai-error-bar" role="alert">
-            <Sym>info</Sym>
-            <span>{assistantError}</span>
-          </div>
-        )}
-
-        {assistantFiles.length > 0 && (
-          <div className="ai-pending-files">
-            {assistantFiles.map((file, index) => (
-              <span className="ai-file-tag" key={`${file.name}-${index}`}>
-                <Sym>attach_file</Sym> {file.name}
-                <button
-                  type="button"
-                  onClick={() => setAssistantFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-                  aria-label={`Retirer ${file.name}`}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-
-        <form className="ai-composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
-          <label className="icon-button ai-attach-btn" title="Joindre TXT, MD, PDF ou DOCX" aria-label="Joindre un fichier">
-            <Sym>attach_file</Sym>
-            <input
-              ref={fileRef}
-              className="cache"
-              type="file"
-              accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              multiple
-              disabled={processingFiles || sending}
-              onChange={(event) => {
-                const selected = Array.from(event.target.files ?? []);
-                event.target.value = "";
-                if (!selected.length) return;
-                if (assistantFiles.length + selected.length > MAX_ASSISTANT_FILES) {
-                  setAssistantError(`Tu peux joindre jusqu’à ${MAX_ASSISTANT_FILES} fichiers à la fois.`);
-                  return;
-                }
-                if (assistantFiles.reduce((size, file) => size + file.size, 0) + selected.reduce((size, file) => size + file.size, 0) > MAX_ASSISTANT_FILES_SIZE) {
-                  setAssistantError("La taille totale des fichiers ne peut pas dépasser 10 Mo.");
-                  return;
-                }
-                setProcessingFiles(true);
-                setAssistantError("");
-                void extractAssistantFiles(selected)
-                  .then((newFiles) => {
-                    const allFiles = [...assistantFiles, ...newFiles];
-                    if (allFiles.reduce((size, file) => size + file.content.length, 0) > MAX_EXTRACTED_TEXT) {
-                      throw new Error(`Le texte extrait ne peut pas dépasser ${MAX_EXTRACTED_TEXT.toLocaleString("fr-FR")} caractères.`);
-                    }
-                    setAssistantFiles(allFiles);
-                  })
-                  .catch((error: unknown) => setAssistantError(error instanceof Error ? error.message : "Le fichier n’a pas pu être lu."))
-                  .finally(() => setProcessingFiles(false));
-              }}
-            />
-          </label>
-          <textarea
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            rows={1}
-            maxLength={4000}
-            placeholder={processingFiles ? "Lecture du fichier…" : "Pose ta question…"}
-            aria-label="Ta question pour l’assistant"
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <button
-            type="submit"
-            className="ai-send-btn"
-            aria-label="Envoyer"
-            disabled={(!message.trim() && assistantFiles.length === 0) || sending || processingFiles}
-          >
-            <Sym>send</Sym>
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
 
 const NEW_IDS: PageId[] = ["suivi-etudes", "inscription", "mot-de-passe-oublie", "reinitialisation", "verification-email", "messages", "apprentissage-langues", "lecon-langue", "organisation-profil", "organisation-publier", "organisation-offres", "organisation-statistiques", "organisation-notifications", "organisation-parametres", "admin-utilisateurs", "admin-organisations", "admin-validation", "admin-signalements", "admin-statistiques", "admin-journal", "admin-parametres", "admin-administrateurs", "admin-outils"];
 const allPageIds: PageId[] = [...(Object.keys(pageCopy) as PageId[]), ...NEW_IDS];
@@ -1514,7 +1294,7 @@ function App() {
                   </button>
                 </div>
               </header>
-              <main className="page-content" key={`${page}-${context}`}>
+              <main className={`page-content ${page === "assistant-ia" ? "is-ai-page" : ""}`} key={`${page}-${context}`}>
                 {storageMessage && <div className="notice notice-warning" role="alert"><Icon>ⓘ</Icon><span>{storageMessage}</span></div>}
                 <ErrorBoundary scope="page" resetKey={`${page}-${context}`}>
                   <Suspense fallback={pageLoader}>
@@ -1526,7 +1306,7 @@ function App() {
                     {page === "suivi-etudes" && <StudyHub account={account} shared={shared} data={data} updateData={updateData} notify={notify} onNavigate={navigate} context={context} />}
                     {page === "bibliotheque" && <LibraryHub {...sp} />}
                     {page === "espace-travail" && <WorkspaceHub {...sp} context={context} />}
-                    {page === "assistant-ia" && <AssistantPage data={data} updateData={updateData} />}
+                    {page === "assistant-ia" && <AssistantHub account={account} shared={shared} data={data} updateData={updateData} onNavigate={navigate} />}
                     {page === "communaute" && <HelpHub {...sp} />}
 
                     {page === "apprentissage-langues" && <LangueHub ownerId={account.id} data={data} updateData={updateData} navigate={(target, ctx) => navigate(target as PageId, ctx)} />}
@@ -1561,7 +1341,7 @@ function App() {
                 page={page}
                 allItems={navigation.flatMap((g) => g.items)}
                 frequencies={getNavFrequencies()}
-                navOrder={prefs.navOrder ?? "frequent"}
+                navOrder={prefs.navOrder ?? "custom"}
                 pinnedIds={prefs.mobileNav ?? []}
                 unreadMessages={unreadCount(shared, account.id)}
                 onNavigate={navigate}

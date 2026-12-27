@@ -2,7 +2,7 @@ import { firebaseAuth } from "./firebase";
 
 type BackendError = { error?: string };
 
-export async function backendRequest<T>(path: string, body?: unknown): Promise<T> {
+export async function backendRequest<T>(path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T> {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "");
   if (!baseUrl) {
     throw new Error("Ce service est momentanément indisponible. Veuillez actualiser la page ou réessayer plus tard.");
@@ -22,8 +22,12 @@ export async function backendRequest<T>(path: string, body?: unknown): Promise<T
         ...(body === undefined || isMultipart ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: isMultipart ? body : JSON.stringify(body) }),
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
-  } catch {
+  } catch (error) {
+    if ((error as { name?: string })?.name === "AbortError") {
+      throw error;
+    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new Error("Vous êtes hors ligne. Vérifiez votre connexion Internet puis réessayez.");
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { addLog, makeId, prefsOf } from "./accounts";
 import type { Account, Category, LibraryItem } from "./accounts";
@@ -41,24 +41,91 @@ export function iconForName(name: string): string {
 
 const MAX_FILE = 30 * 1024 * 1024;
 
+const COMPRESSIBLE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const COMPRESS_THRESHOLD = 800 * 1024;
+const MAX_IMAGE_DIM = 1600;
+
+async function compressImageIfLarge(file: File): Promise<Blob> {
+  if (!COMPRESSIBLE_IMAGE_TYPES.has(file.type) || file.size <= COMPRESS_THRESHOLD) {
+    return file;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("image load failed"));
+        el.src = objectUrl;
+      });
+      const ratio = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width || 1, img.height || 1));
+      const width = Math.max(1, Math.round(img.width * ratio));
+      const height = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, width, height);
+      const outputType = file.type === "image/png" ? "image/jpeg" : file.type;
+      const compressed = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob(resolve, outputType, 0.82);
+      });
+      if (compressed && compressed.size > 0 && compressed.size < file.size * 0.92) {
+        return compressed;
+      }
+      return file;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return file;
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("upload_timeout")), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function uploadLibraryFile(documentId: string, file: Blob, fileName: string): Promise<"cloud" | "local"> {
   if (supabase) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      const signed = await backendRequest<{ path: string; token: string }>("/api/library/upload-url", {
-        documentId,
-        fileName,
-        contentType: file.type || "application/octet-stream",
-        fileSize: file.size,
-      });
-      const { error } = await supabase.storage.from(supabaseBucket).uploadToSignedUrl(
-        signed.path,
-        signed.token,
-        file,
-        { contentType: file.type || "application/octet-stream", upsert: false },
+      const signed = await backendRequest<{ path: string; token: string }>(
+        "/api/library/upload-url",
+        {
+          documentId,
+          fileName,
+          contentType: file.type || "application/octet-stream",
+          fileSize: file.size,
+        },
+        { signal: controller.signal },
+      );
+      window.clearTimeout(timer);
+      const { error } = await withTimeout(
+        supabase.storage.from(supabaseBucket).uploadToSignedUrl(
+          signed.path,
+          signed.token,
+          file,
+          { contentType: file.type || "application/octet-stream", upsert: false },
+        ),
+        25_000,
       );
       if (!error) return "cloud";
     } catch {
-      // Fallback to IndexedDB storage below when remote storage is unavailable
+      window.clearTimeout(timer);
+      // Fallback to IndexedDB storage below when remote storage is slow or unavailable
     }
   }
   await putBlob(`lib:${documentId}`, file);
@@ -186,9 +253,11 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
   const [newCat, setNewCat] = useState(false);
   const [catName, setCatName] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [savingId, setSavingId] = useState("");
   const [readingItem, setReadingItem] = useState<LibraryItem | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
+  const checkedLegacyIds = useRef<Set<string>>(new Set());
 
   const prefs = prefsOf(account);
   const savedIds = prefs.savedLibraryIds ?? [];
@@ -206,9 +275,13 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
   useEffect(() => {
     if (!supabase) return;
     let active = true;
+    const candidates = shared.library.filter(
+      (item) => item.depositorId === account.id && !checkedLegacyIds.current.has(item.id),
+    );
+    if (!candidates.length) return;
+    for (const item of candidates) checkedLegacyIds.current.add(item.id);
     void (async () => {
-      for (const item of shared.library) {
-        if (item.depositorId !== account.id) continue;
+      for (const item of candidates) {
         const legacyFile = await getBlob(`lib:${item.id}`);
         if (!legacyFile) continue;
         await uploadLibraryFile(item.id, legacyFile, item.fileName);
@@ -237,30 +310,49 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
     const v = (k: string) => String(f.get(k) ?? "").trim();
     const baseTitle = v("title");
     const newItems: LibraryItem[] = [];
+    const categoryId = v("category");
+    const author = v("author") || "Auteur inconnu";
+    const description = v("description");
+    const subject = v("subject");
+    const year = v("year");
+    const langVal = v("language");
+
     setUploading(true);
+    setUploadProgress({ done: 0, total: validFiles.length });
+    let completed = 0;
+    const BATCH_SIZE = 3;
     try {
-      for (const file of validFiles) {
-        const cleanName = file.name.replace(/\.[^.]+$/, "");
-        const itemTitle = validFiles.length === 1
-          ? (baseTitle || cleanName)
-          : (baseTitle ? `${baseTitle} — ${cleanName}` : cleanName);
-        const item: LibraryItem = {
-          id: makeId(),
-          title: itemTitle.slice(0, 140),
-          categoryId: v("category"),
-          author: v("author") || "Auteur inconnu",
-          depositorId: account.id,
-          depositorName: account.name,
-          depositedAt: new Date().toISOString(),
-          description: v("description"),
-          subject: v("subject"),
-          year: v("year"),
-          language: v("language"),
-          fileName: file.name,
-          fileSize: file.size,
-        };
-        await uploadLibraryFile(item.id, file, file.name);
-        newItems.push(item);
+      for (let start = 0; start < validFiles.length; start += BATCH_SIZE) {
+        const batch = validFiles.slice(start, start + BATCH_SIZE);
+        const batchResults = await Promise.all(
+          batch.map(async (file) => {
+            const payload = await compressImageIfLarge(file);
+            const cleanName = file.name.replace(/\.[^.]+$/, "");
+            const itemTitle = validFiles.length === 1
+              ? (baseTitle || cleanName)
+              : (baseTitle ? `${baseTitle} — ${cleanName}` : cleanName);
+            const item: LibraryItem = {
+              id: makeId(),
+              title: itemTitle.slice(0, 140),
+              categoryId,
+              author,
+              depositorId: account.id,
+              depositorName: account.name,
+              depositedAt: new Date().toISOString(),
+              description,
+              subject,
+              year,
+              language: langVal,
+              fileName: file.name,
+              fileSize: payload.size,
+            };
+            await uploadLibraryFile(item.id, payload, file.name);
+            completed += 1;
+            setUploadProgress({ done: completed, total: validFiles.length });
+            return item;
+          }),
+        );
+        newItems.push(...batchResults);
       }
       update((s) => addLog(
         { ...s, library: [...newItems, ...s.library] },
@@ -278,6 +370,7 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
       notify(error instanceof Error ? error.message : tr("libraryUploadFailed"));
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   }
 
@@ -447,7 +540,21 @@ export default function LibraryHub({ account, shared, update, notify, onNavigate
         <Field label={tr("libraryLanguageOptional")}><input name="language" maxLength={40} /></Field>
         <Field label={tr("libraryDescriptionOptional")}><textarea name="description" rows={3} maxLength={500} /></Field>
         <p className="muted small">{tr("libraryAutoDetails").replace("{name}", account.name)}</p>
-        <div><Btn type="submit" disabled={uploading}>{uploading ? (language === "fr" ? "Envoi…" : "Uploading…") : tr("libraryDeposit")}</Btn></div>
+        {uploading && uploadProgress && (
+          <div className="lib-upload-progress" role="status" aria-live="polite">
+            <div className="lib-upload-progress-head">
+              <span>{language === "fr" ? `Envoi ${uploadProgress.done} / ${uploadProgress.total}` : `Uploading ${uploadProgress.done} / ${uploadProgress.total}`}</span>
+              <span>{Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%</span>
+            </div>
+            <div className="lib-upload-track">
+              <span
+                className="lib-upload-fill"
+                style={{ width: `${Math.max(8, Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100))}%` }}
+              />
+            </div>
+          </div>
+        )}
+        <div><Btn type="submit" disabled={uploading}>{uploading ? (language === "fr" ? "Envoi rapide…" : "Uploading…") : tr("libraryDeposit")}</Btn></div>
       </form></Modal>}
 
     {newCat && <Modal title={tr("libraryNewCategory")} onClose={() => setNewCat(false)}>

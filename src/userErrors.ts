@@ -104,16 +104,28 @@ export function toUserErrorMessage(
       : "This phone number is already linked to another account.";
   }
 
-  if (/auth\/operation-not-allowed|auth\/billing-not-enabled|auth\/quota-exceeded/i.test(raw)) {
+  if (/auth\/billing-not-enabled/i.test(raw)) {
     return isFr
-      ? "La vérification par SMS est temporairement indisponible sur cette plateforme. Réessayez plus tard."
-      : "SMS verification is temporarily unavailable on this platform. Please try again later.";
+      ? "L’envoi de SMS réels nécessite l’activation du forfait facturé (Blaze) sur le projet d’authentification."
+      : "Sending real SMS messages requires an active billing plan (Blaze) on the authentication project.";
   }
 
-  if (/auth\/captcha-check-failed|auth\/unauthorized-domain/i.test(raw)) {
+  if (/auth\/operation-not-allowed/i.test(raw)) {
     return isFr
-      ? "Ce domaine doit être autorisé pour la vérification SMS. Réessaie ou vérifie les domaines autorisés."
-      : "This domain must be authorized for SMS verification.";
+      ? "L’authentification par téléphone (ou la région de ce pays, ex. Bénin +229) n’est pas encore activée dans la console d’authentification."
+      : "Phone sign-in (or this country region) is not enabled yet in the authentication console.";
+  }
+
+  if (/auth\/quota-exceeded/i.test(raw)) {
+    return isFr
+      ? "Le quota quotidien de SMS a été atteint. Réessayez demain."
+      : "The daily SMS quota has been reached. Please try again tomorrow.";
+  }
+
+  if (/auth\/captcha-check-failed|auth\/unauthorized-domain|auth\/invalid-app-credential/i.test(raw)) {
+    return isFr
+      ? "La vérification anti-robot ou le domaine actuel n’est pas encore autorisé pour les SMS."
+      : "The anti-spam check or current domain is not authorized for SMS verification.";
   }
 
   if (/401|unauthorized|expired token|session.*expir/i.test(raw)) {

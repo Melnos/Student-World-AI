@@ -41,7 +41,9 @@ export default function MobileBottomNav({
 
   const others = allItems.filter((i) => i.id !== dashboardItem.id);
   let orderedOthers: NavItem[];
-  if (navOrder === "custom" && pinnedIds.length > 0) {
+  if (navOrder === "frequent") {
+    orderedOthers = [...others].sort((a, b) => (frequencies[b.id] ?? 0) - (frequencies[a.id] ?? 0));
+  } else if (pinnedIds.length > 0) {
     const customPicked = pinnedIds
       .filter((id) => id !== dashboardItem.id)
       .map((id) => others.find((i) => i.id === id))
@@ -49,7 +51,7 @@ export default function MobileBottomNav({
     const rest = others.filter((i) => !customPicked.some((p) => p.id === i.id));
     orderedOthers = [...customPicked, ...rest];
   } else {
-    orderedOthers = [...others].sort((a, b) => (frequencies[b.id] ?? 0) - (frequencies[a.id] ?? 0));
+    orderedOthers = others;
   }
 
   const orderedItems = [dashboardItem, ...orderedOthers];

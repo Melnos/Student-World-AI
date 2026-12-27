@@ -2,16 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { passwordProblem, prefsOf } from "./accounts";
 import type { Account, Prefs } from "./accounts";
-import {
-  cleanupPhoneRecaptcha,
-  confirmPhoneSmsVerification,
-  startPhoneSmsVerification,
-  updateCurrentPassword,
-} from "./firebaseAuth";
-import type { PhoneSmsSession } from "./firebaseAuth";
+import { updateCurrentPassword } from "./firebaseAuth";
 import { FAMILIES, SPECIALTIES } from "./families";
 import type { SpaceProps } from "./OrgSpace";
-import { Avatar, Badge, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
+import { Avatar, Btn, Field, Heading, SiteLogo, Sym } from "./ui";
 import { useTheme } from "./ThemeContext";
 import { useLanguage } from "./LanguageContext";
 import { t } from "./i18n";
@@ -197,71 +191,27 @@ export default function SettingsHub({
   const [savingPassword, setSavingPassword] = useState(false);
   const [confirmResetLang, setConfirmResetLang] = useState(false);
   const initialParsedPhone = splitPhoneWithDial(account.phone ?? "");
-  const [smsDial, setSmsDial] = useState(initialParsedPhone.dial);
-  const [smsLocal, setSmsLocal] = useState(initialParsedPhone.local);
-  const [smsCode, setSmsCode] = useState("");
-  const [smsSession, setSmsSession] = useState<PhoneSmsSession | null>(null);
-  const [smsSending, setSmsSending] = useState(false);
-  const [smsConfirming, setSmsConfirming] = useState(false);
-  const [smsError, setSmsError] = useState("");
+  const [phoneDial, setPhoneDial] = useState(initialParsedPhone.dial);
+  const [phoneLocal, setPhoneLocal] = useState(initialParsedPhone.local);
 
   useEffect(() => {
     const parsed = splitPhoneWithDial(account.phone ?? "");
-    setSmsDial(parsed.dial);
-    setSmsLocal(parsed.local);
+    setPhoneDial(parsed.dial);
+    setPhoneLocal(parsed.local);
   }, [account.phone]);
 
-  useEffect(() => () => cleanupPhoneRecaptcha(), []);
-
-  const smsCombinedPhone = combinePhoneWithDial(smsDial, smsLocal);
-  const activeCountryMeta = DIAL_COUNTRIES.find((c) => c.dial === smsDial) ?? DIAL_COUNTRIES[0]!;
+  const combinedPhone = combinePhoneWithDial(phoneDial, phoneLocal);
+  const activeCountryMeta = DIAL_COUNTRIES.find((c) => c.dial === phoneDial) ?? DIAL_COUNTRIES[0]!;
 
   function handleLocalPhoneInput(rawInput: string) {
-    setSmsError("");
     const trimmed = rawInput.trim();
     if (trimmed.startsWith("+") && trimmed.replace(/[\s().-]+/g, "").length >= 4) {
       const parsed = splitPhoneWithDial(trimmed);
-      setSmsDial(parsed.dial);
-      setSmsLocal(parsed.local);
+      setPhoneDial(parsed.dial);
+      setPhoneLocal(parsed.local);
       return;
     }
-    setSmsLocal(rawInput);
-  }
-
-  async function handleSendSmsCode() {
-    if (smsSending) return;
-    setSmsError("");
-    setSmsSending(true);
-    try {
-      const session = await startPhoneSmsVerification(smsCombinedPhone, "st-sms-recaptcha");
-      setSmsSession(session);
-      setSmsCode("");
-      notify(isFr ? "Code SMS envoyé ! Vérifie tes messages." : "SMS code sent! Check your messages.");
-    } catch (error) {
-      setSmsError(toUserErrorMessage(error, language, "auth"));
-    } finally {
-      setSmsSending(false);
-    }
-  }
-
-  async function handleConfirmSmsCode() {
-    if (!smsSession || smsConfirming) return;
-    setSmsError("");
-    setSmsConfirming(true);
-    try {
-      const verifiedPhone = await confirmPhoneSmsVerification(smsSession, smsCode);
-      patch({ phone: verifiedPhone, phoneVerified: true });
-      const parsed = splitPhoneWithDial(verifiedPhone);
-      setSmsDial(parsed.dial);
-      setSmsLocal(parsed.local);
-      setSmsSession(null);
-      setSmsCode("");
-      notify(isFr ? "Numéro de téléphone vérifié par SMS ✓" : "Phone number verified via SMS ✓");
-    } catch (error) {
-      setSmsError(toUserErrorMessage(error, language, "auth"));
-    } finally {
-      setSmsConfirming(false);
-    }
+    setPhoneLocal(rawInput);
   }
 
   const isFr = language === "fr";
@@ -349,11 +299,9 @@ export default function SettingsHub({
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "").trim();
     const nextPhone = v("phone");
-    const phoneChanged = nextPhone !== (account.phone ?? "").trim();
     const changes: Partial<Account> = {
       name: v("name"),
       phone: nextPhone,
-      ...(phoneChanged ? { phoneVerified: false } : {}),
       bio: v("bio"),
     };
     if (account.student) {
@@ -366,78 +314,6 @@ export default function SettingsHub({
     notify(t("settingsSaved", language));
   }
 
-  const smsVerificationBox = (
-    <div className="st-sms-box">
-      <div className="st-sms-head">
-        <div className="st-sms-title">
-          <span className="st-row-icon"><Sym>sms</Sym></span>
-          <div>
-            <strong>{isFr ? "Vérification du numéro par SMS" : "SMS phone verification"}</strong>
-            <small>
-              {isFr
-                ? "Choisis ton pays à gauche puis saisis ton numéro sans retaper l’indicatif."
-                : "Select your country on the left then enter your local phone number."}
-            </small>
-          </div>
-        </div>
-        <Badge tone={account.phoneVerified ? "ok" : "warn"}>
-          <Sym>{account.phoneVerified ? "verified" : "info"}</Sym>{" "}
-          {account.phoneVerified ? (isFr ? "Vérifié par SMS" : "SMS verified") : (isFr ? "Non vérifié" : "Not verified")}
-        </Badge>
-      </div>
-      <div className="st-sms-controls">
-        <div className="st-phone-combo">
-          <select
-            className="st-phone-country"
-            value={smsDial}
-            onChange={(e) => { setSmsDial(e.target.value); setSmsError(""); }}
-            aria-label={isFr ? "Indicatif du pays" : "Country dial code"}
-          >
-            {DIAL_COUNTRIES.map((c) => (
-              <option key={c.code} value={c.dial}>
-                {c.flag} {isFr ? c.nameFr : c.nameEn} ({c.dial === "+" ? "+" : c.dial})
-              </option>
-            ))}
-          </select>
-          <input
-            className="st-phone-input"
-            type="tel"
-            value={smsLocal}
-            onChange={(e) => handleLocalPhoneInput(e.target.value)}
-            placeholder={activeCountryMeta.sample}
-            aria-label={t("settingsPhone", language)}
-            maxLength={24}
-          />
-        </div>
-        <Btn kind="secondary" disabled={smsSending || !smsCombinedPhone} onClick={() => { void handleSendSmsCode(); }}>
-          {smsSending ? (isFr ? "Envoi SMS…" : "Sending SMS…") : smsSession ? (isFr ? "Renvoyer le code" : "Resend code") : (isFr ? "Envoyer le code SMS" : "Send SMS code")}
-        </Btn>
-      </div>
-      {smsSession && (
-        <div className="st-sms-controls">
-          <input
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            value={smsCode}
-            onChange={(e) => { setSmsCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setSmsError(""); }}
-            placeholder={isFr ? "Code à 6 chiffres reçu par SMS" : "6-digit SMS code"}
-            aria-label={isFr ? "Code de vérification SMS" : "SMS verification code"}
-            maxLength={6}
-          />
-          <Btn kind="primary" disabled={smsConfirming || smsCode.length < 6} onClick={() => { void handleConfirmSmsCode(); }}>
-            {smsConfirming ? (isFr ? "Vérification…" : "Verifying…") : (isFr ? "Valider le code SMS" : "Verify SMS code")}
-          </Btn>
-        </div>
-      )}
-      {smsError && (
-        <p className="st-sms-error" role="alert">
-          <Sym>error</Sym> <span>{smsError}</span>
-        </p>
-      )}
-      <div id="st-sms-recaptcha" />
-    </div>
-  );
 
   return (
     <div className="st-page">
@@ -533,25 +409,25 @@ export default function SettingsHub({
                       <div className="st-phone-combo">
                         <select
                           className="st-phone-country"
-                          value={smsDial}
-                          onChange={(e) => { setSmsDial(e.target.value); setSmsError(""); }}
+                          value={phoneDial}
+                          onChange={(e) => setPhoneDial(e.target.value)}
                           aria-label={isFr ? "Indicatif du pays" : "Country dial code"}
                         >
                           {DIAL_COUNTRIES.map((c) => (
-                            <option key={c.code} value={c.dial}>
-                              {c.flag} {isFr ? c.nameFr : c.nameEn} ({c.dial === "+" ? "+" : c.dial})
+                            <option key={c.code} value={c.dial} title={isFr ? c.nameFr : c.nameEn}>
+                              {c.flag} {c.dial === "+" ? "+" : c.dial}
                             </option>
                           ))}
                         </select>
                         <input
                           className="st-phone-input"
                           type="tel"
-                          value={smsLocal}
+                          value={phoneLocal}
                           onChange={(e) => handleLocalPhoneInput(e.target.value)}
                           placeholder={activeCountryMeta.sample}
                           maxLength={24}
                         />
-                        <input type="hidden" name="phone" value={smsCombinedPhone} />
+                        <input type="hidden" name="phone" value={combinedPhone} />
                       </div>
                     </Field>
                     {account.student && (
@@ -587,7 +463,6 @@ export default function SettingsHub({
                     <Btn type="submit">{t("settingsSave", language)}</Btn>
                   </div>
                 </form>
-                {smsVerificationBox}
               </section>
             </>
           )}
@@ -689,23 +564,23 @@ export default function SettingsHub({
                   <div className="st-rows">
                     <SettingRow
                       icon="swap_horiz"
-                      title={isFr ? "Ordre automatique ou manuel" : "Automatic or manual ordering"}
-                      hint={isFr ? "En automatique, tes pages les plus visitées passent en premier dans la barre défilante." : "In automatic mode, your most visited pages appear first in the scrollable bar."}
+                      title={isFr ? "Ordre de la barre mobile" : "Mobile bar ordering"}
+                      hint={isFr ? "Par défaut, la barre suit l’ordre normal. Tu peux aussi activer le tri automatique selon tes pages les plus visitées." : "Default uses the normal fixed order. You can optionally enable automatic ordering by frequency."}
                       control={
                         <div className="st-seg">
                           <button
                             type="button"
-                            className={(prefs.navOrder ?? "frequent") === "frequent" ? "is-active" : ""}
-                            onClick={() => setPref("navOrder", "frequent")}
+                            className={(prefs.navOrder ?? "custom") === "custom" ? "is-active" : ""}
+                            onClick={() => setPref("navOrder", "custom")}
                           >
-                            {isFr ? "Auto" : "Auto"}
+                            {isFr ? "Normal" : "Normal"}
                           </button>
                           <button
                             type="button"
-                            className={(prefs.navOrder ?? "frequent") === "custom" ? "is-active" : ""}
-                            onClick={() => setPref("navOrder", "custom")}
+                            className={(prefs.navOrder ?? "custom") === "frequent" ? "is-active" : ""}
+                            onClick={() => setPref("navOrder", "frequent")}
                           >
-                            {isFr ? "Manuel" : "Manual"}
+                            {isFr ? "Auto" : "Auto"}
                           </button>
                         </div>
                       }
@@ -870,7 +745,6 @@ export default function SettingsHub({
                     }
                   />
                 </div>
-                {smsVerificationBox}
 
               {showChangePassword && (
                 <form

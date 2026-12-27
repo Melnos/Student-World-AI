@@ -78,9 +78,6 @@ export function ProfileCard({ person, shared, me, update, onNavigate, onClose }:
           <Badge tone={person.emailVerified ? "ok" : "warn"}>
             {person.emailVerified ? tr("peopleVerified") : tr("peopleNotVerified")}
           </Badge>
-          {person.phoneVerified && (
-            <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>
-          )}
         </div>
 
         <dl className="detail-list">
@@ -346,7 +343,6 @@ export default function PeopleSearch({ me, shared, update, onNavigate }: { me: A
                       <strong>{a.name}</strong>
                       <div className="profile-badges" style={{ justifyContent: "flex-start", marginBottom: 0 }}>
                         <Badge tone="neutral">{roleLabel(a, language)}</Badge>
-                        {a.phoneVerified && <Badge tone="ok">{language === "fr" ? "SMS vérifié" : "SMS verified"}</Badge>}
                       </div>
                     </div>
                   </div>
